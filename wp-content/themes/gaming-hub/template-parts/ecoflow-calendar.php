@@ -218,6 +218,7 @@ $wt         = is_array( $active_week['totals'] ?? null ) ? $active_week['totals'
 		</p>
 	</div>
 
+	<div class="ecoflow-cal-board">
 	<div class="ecoflow-cal-weekdays" aria-hidden="true">
 		<?php foreach ( $weekdays as $label ) : ?>
 			<span><?php echo esc_html( $label ); ?></span>
@@ -260,4 +261,5 @@ $wt         = is_array( $active_week['totals'] ?? null ) ? $active_week['totals'
 			</li>
 		<?php endforeach; ?>
 	</ol>
+	</div>
 </section>

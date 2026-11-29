@@ -8553,20 +8553,36 @@ body.home .site-header.is-scrolled {
 	gap: 1px;
 }
 
+.ecoflow-cal-board {
+	overflow-x: auto;
+	overflow-y: hidden;
+	-webkit-overflow-scrolling: touch;
+	overscroll-behavior-x: contain;
+	scrollbar-width: thin;
+	scrollbar-color: rgba(0, 245, 212, 0.55) rgba(0, 0, 0, 0.28);
+}
+
 .ecoflow-cal-weekdays {
 	display: grid;
-	grid-template-columns: repeat(7, 1fr);
+	grid-template-columns: repeat(7, minmax(8.75rem, 1fr));
 	gap: 8px;
 	margin: 16px 0 6px;
+	width: max(100%, calc(7 * 8.75rem + 6 * 8px));
 	font-size: 0.72rem;
 	color: var(--color-text-muted);
 	text-align: center;
 }
 
 .ecoflow-cal .ecoflow-plan-slots {
-	grid-template-columns: repeat(7, 1fr);
+	grid-template-columns: repeat(7, minmax(8.75rem, 1fr));
+	width: max(100%, calc(7 * 8.75rem + 6 * 8px));
 	max-height: none;
 	overflow: visible;
+}
+
+.ecoflow-cal-board .ecoflow-plan-slot {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .ecoflow-cal .ecoflow-plan-slot.is-blank {
@@ -8591,8 +8607,10 @@ body.home .site-header.is-scrolled {
 }
 
 @media (max-width: 860px) {
+	.ecoflow-cal-board .ecoflow-cal-weekdays,
 	.ecoflow-cal .ecoflow-plan-slots {
 		gap: 6px;
+		width: max(100%, calc(7 * 8.75rem + 6 * 6px));
 	}
 
 	.ecoflow-cal .ecoflow-plan-slot {
