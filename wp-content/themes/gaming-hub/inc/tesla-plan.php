@@ -22,10 +22,15 @@ define( 'GAMING_HUB_TESLA_PLAN_SATURDAY_SOC', 100 );
 define( 'GAMING_HUB_TESLA_PLAN_SATURDAY_HOUR', 6 );
 /** Friday hour when the overnight boost window opens. */
 define( 'GAMING_HUB_TESLA_PLAN_BOOST_START_HOUR', 22 );
-/** Only charge within this many ¥/kWh of the look-ahead minimum (skip peak slots). */
-define( 'GAMING_HUB_TESLA_PLAN_CHEAP_YEN_PREMIUM', 10.0 );
+/**
+ * Avoid charge slots within this many ¥/kWh of the look-ahead maximum.
+ * Prefer filling the daily deficit over waiting for the absolute cheapest hour.
+ */
+define( 'GAMING_HUB_TESLA_PLAN_PEAK_YEN_MARGIN', 5.0 );
+/** @deprecated Kept for older call sites; peak avoidance replaced the min+premium rule. */
+define( 'GAMING_HUB_TESLA_PLAN_CHEAP_YEN_PREMIUM', GAMING_HUB_TESLA_PLAN_PEAK_YEN_MARGIN );
 define( 'GAMING_HUB_TESLA_PLAN_CACHE_TTL', 10 * MINUTE_IN_SECONDS );
-define( 'GAMING_HUB_TESLA_PLAN_CACHE_PREFIX', 'gaming_hub_tesla_plan_v14_' );
+define( 'GAMING_HUB_TESLA_PLAN_CACHE_PREFIX', 'gaming_hub_tesla_plan_v15_' );
 define( 'GAMING_HUB_TESLA_PLAN_AUTO_OPTION', 'gaming_hub_tesla_plan_auto_v1' );
 define( 'GAMING_HUB_TESLA_PLAN_AUTO_LOCK', 'gaming_hub_tesla_plan_auto_lock' );
 /** Max automatic wakes per day (AI PLAN cron). Manual ON/OFF is not limited. */
@@ -1153,44 +1158,87 @@ function gaming_hub_tesla_plan_finalize_picks( array $picked ) {
 }
 
 /**
- * Max ¥/kWh for a charge slot: look-ahead minimum plus CHEAP_YEN_PREMIUM.
+ * ¥/kWh at/above which a look-ahead hour is treated as peak (do not prefer).
  *
  * @param array<int, array<string, mixed>> $candidates Hours to consider.
+ * @return float|null
  */
-function gaming_hub_tesla_plan_cheap_yen_ceiling( array $candidates ) {
+function gaming_hub_tesla_plan_peak_yen_floor( array $candidates ) {
 	if ( empty( $candidates ) ) {
 		return null;
 	}
 
-	$min_yen = min( array_column( $candidates, 'yen' ) );
-	$premium = defined( 'GAMING_HUB_TESLA_PLAN_CHEAP_YEN_PREMIUM' )
-		? (float) GAMING_HUB_TESLA_PLAN_CHEAP_YEN_PREMIUM
-		: 10.0;
+	$max_yen = max( array_map( 'floatval', array_column( $candidates, 'yen' ) ) );
+	$margin  = defined( 'GAMING_HUB_TESLA_PLAN_PEAK_YEN_MARGIN' )
+		? (float) GAMING_HUB_TESLA_PLAN_PEAK_YEN_MARGIN
+		: 5.0;
 
-	return (float) $min_yen + max( 0.0, $premium );
+	return (float) $max_yen - max( 0.0, $margin );
 }
 
 /**
- * Whether an hour is cheap enough to charge (within the look-ahead ceiling).
+ * Back-compat alias: max ¥/kWh still allowed before the peak band.
+ *
+ * @param array<int, array<string, mixed>> $candidates Hours to consider.
+ * @return float|null
+ */
+function gaming_hub_tesla_plan_cheap_yen_ceiling( array $candidates ) {
+	$floor = gaming_hub_tesla_plan_peak_yen_floor( $candidates );
+	if ( null === $floor ) {
+		return null;
+	}
+
+	// Charge when yen is strictly below the peak band.
+	return $floor - 0.01;
+}
+
+/**
+ * Whether an hour is away from the look-ahead peak band (ok to charge).
  *
  * @param string                           $date       Y-m-d.
  * @param int                              $hour       0–23.
  * @param array<int, array<string, mixed>> $candidates Same pool used for planning.
  */
 function gaming_hub_tesla_plan_hour_is_cheap( $date, $hour, array $candidates ) {
-	$ceiling = gaming_hub_tesla_plan_cheap_yen_ceiling( $candidates );
-	if ( null === $ceiling ) {
+	$floor = gaming_hub_tesla_plan_peak_yen_floor( $candidates );
+	if ( null === $floor ) {
 		return true;
 	}
 
-	return gaming_hub_tesla_plan_yen_for_date( $date, (int) $hour ) <= $ceiling + 0.05;
+	return gaming_hub_tesla_plan_yen_for_date( $date, (int) $hour ) < $floor - 0.001;
 }
 
 /**
- * Pick cheapest parked hours from a candidate list.
+ * Sort candidate hours: cheaper first, then preferred park windows.
  *
- * Only hours within CHEAP_YEN_PREMIUM of the look-ahead minimum are used, so
- * expensive peak slots are skipped when overnight cheap windows exist.
+ * @param array<int, array<string, mixed>> $candidates Hours to sort.
+ * @return array<int, array<string, mixed>>
+ */
+function gaming_hub_tesla_plan_sort_candidates_by_yen( array $candidates ) {
+	usort(
+		$candidates,
+		static function ( $a, $b ) {
+			if ( (float) $a['yen'] !== (float) $b['yen'] ) {
+				return (float) $a['yen'] <=> (float) $b['yen'];
+			}
+			$wa = gaming_hub_tesla_plan_park_weight( (int) $a['hour'] );
+			$wb = gaming_hub_tesla_plan_park_weight( (int) $b['hour'] );
+			if ( $wa !== $wb ) {
+				return $wa <=> $wb;
+			}
+
+			return (int) $a['index'] <=> (int) $b['index'];
+		}
+	);
+
+	return $candidates;
+}
+
+/**
+ * Pick parked hours for the energy deficit.
+ *
+ * Prefer cheaper hours and skip the look-ahead peak band when possible, but
+ * expand into mid-priced (then peak) hours when that is what fills the deficit.
  *
  * @param array<int, array<string, mixed>> $candidates Hours to consider.
  * @param float                            $deficit_kwh Energy to buy.
@@ -1208,36 +1256,25 @@ function gaming_hub_tesla_plan_pick_from_candidates( array $candidates, $deficit
 		);
 	}
 
-	$ceiling = gaming_hub_tesla_plan_cheap_yen_ceiling( $candidates );
-	if ( null !== $ceiling ) {
-		$eligible = array();
-		foreach ( $candidates as $row ) {
-			if ( (float) ( $row['yen'] ?? 0 ) <= $ceiling + 0.05 ) {
-				$eligible[] = $row;
-			}
-		}
-		if ( $eligible ) {
-			$candidates = $eligible;
+	$candidates = gaming_hub_tesla_plan_sort_candidates_by_yen( $candidates );
+	$floor      = gaming_hub_tesla_plan_peak_yen_floor( $candidates );
+	$preferred  = array();
+	$peak       = array();
+	foreach ( $candidates as $row ) {
+		if ( null !== $floor && (float) ( $row['yen'] ?? 0 ) >= $floor - 0.001 ) {
+			$peak[] = $row;
+		} else {
+			$preferred[] = $row;
 		}
 	}
 
-	usort(
-		$candidates,
-		static function ( $a, $b ) {
-			if ( $a['yen'] !== $b['yen'] ) {
-				return $a['yen'] <=> $b['yen'];
-			}
-			$wa = gaming_hub_tesla_plan_park_weight( (int) $a['hour'] );
-			$wb = gaming_hub_tesla_plan_park_weight( (int) $b['hour'] );
-			if ( $wa !== $wb ) {
-				return $wa <=> $wb;
-			}
+	$picked = array_slice( $preferred, 0, $needed );
+	if ( count( $picked ) < $needed && $peak ) {
+		// Prioritize finishing the charge: only then dip into the peak band.
+		$picked = array_merge( $picked, array_slice( $peak, 0, $needed - count( $picked ) ) );
+	}
 
-			return $a['index'] <=> $b['index'];
-		}
-	);
-
-	return gaming_hub_tesla_plan_finalize_picks( array_slice( $candidates, 0, $needed ) );
+	return gaming_hub_tesla_plan_finalize_picks( $picked );
 }
 
 /**
