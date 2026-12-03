@@ -810,12 +810,16 @@ function DualFlowDiagram( { status, labels, liveYen, liveSolar, liveUsage, liveB
 			asWatts( delta.input_watts ),
 			deltaFeedIn
 		);
-	const deltaOutW = Math.max(
-		asWatts( delta.output_total ),
-		asWatts( delta.output_watts ),
-		asWatts( upsWatts ),
-		asWatts( deltaAcOut )
-	);
+	// Prefer live AC/DC ports. Sticky wattsOutSum / output_total can stay high
+	// while pd.outputWatts (app AC out) already matches the UPS load.
+	const deltaOutW = ( delta.ac_out !== null && delta.ac_out !== undefined )
+		? Math.max( asWatts( deltaAcOut ), asWatts( delta.dc_out ), asWatts( upsWatts ) )
+		: Math.max(
+			asWatts( delta.output_total ),
+			asWatts( delta.output_watts ),
+			asWatts( upsWatts ),
+			asWatts( deltaAcOut )
+		);
 	const deltaCharging = ! deltaMissing && (
 		delta.eta_mode === 'charge'
 		|| ( delta.eta_mode !== 'discharge' && !! delta.is_charging )

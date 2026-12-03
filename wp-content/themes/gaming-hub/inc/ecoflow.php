@@ -560,7 +560,8 @@ function gaming_hub_parse_ecoflow_quota( $quota, $device_sn, $device_name, $onli
 			$solar_in_source = 'device';
 		}
 	}
-	$input   = gaming_hub_ecoflow_quota_value(
+	// Prefer live MQTT keys: quotaMap.* snapshots stay sticky after load changes.
+	$input   = gaming_hub_ecoflow_quota_value_live(
 		$quota,
 		array(
 			'powInSumW',
@@ -570,7 +571,7 @@ function gaming_hub_parse_ecoflow_quota( $quota, $device_sn, $device_name, $onli
 			'bms.inputWatts',
 		)
 	);
-	$output  = gaming_hub_ecoflow_quota_value(
+	$output  = gaming_hub_ecoflow_quota_value_live(
 		$quota,
 		array(
 			'powOutSumW',
@@ -672,7 +673,9 @@ function gaming_hub_parse_ecoflow_quota( $quota, $device_sn, $device_name, $onli
 			$parsed['solar_in_source'] = '';
 		}
 		$parsed = gaming_hub_ecoflow_sync_device_activity(
-			gaming_hub_ecoflow_reconcile_delta1500_input_total( $parsed )
+			gaming_hub_ecoflow_reconcile_delta1500_output_total(
+				gaming_hub_ecoflow_reconcile_delta1500_input_total( $parsed )
+			)
 		);
 	} elseif ( null !== $capacity && $capacity >= 500 ) {
 		$parsed['capacity_wh']     = (int) round( $capacity );
@@ -1215,6 +1218,39 @@ function gaming_hub_ecoflow_reconcile_delta1500_input_total( array $delta ) {
 }
 
 /**
+ * Rebuild Delta 1500 output_total from live AC/DC ports.
+ *
+ * pd.wattsOutSum (and sticky quotaMap copies) can stay above the EcoFlow app’s
+ * AC output (pd.outputWatts) while the Extra pack is exchanging power. The SOC
+ * card Output should match the app / UPS AC load.
+ *
+ * @param array<string, mixed> $delta Secondary device status.
+ * @return array<string, mixed>
+ */
+function gaming_hub_ecoflow_reconcile_delta1500_output_total( array $delta ) {
+	$parts = array();
+
+	foreach ( array( 'ac_out', 'dc_out' ) as $key ) {
+		if ( isset( $delta[ $key ] ) && is_numeric( $delta[ $key ] ) ) {
+			$parts[] = max( 0, (float) $delta[ $key ] );
+		}
+	}
+
+	if ( empty( $parts ) ) {
+		return $delta;
+	}
+
+	$port_sum = array_sum( $parts );
+	$delta['output_total'] = (int) round( $port_sum );
+	if ( ! isset( $delta['output_watts'] ) || ! is_numeric( $delta['output_watts'] )
+		|| (float) $delta['output_watts'] > $port_sum + 1 ) {
+		$delta['output_watts'] = (int) round( $port_sum );
+	}
+
+	return $delta;
+}
+
+/**
  * Attach MQTT bridge quota to inferred secondary (Extra SOC, AC out).
  *
  * @param array<string, mixed> $delta Secondary device slice.
@@ -1262,7 +1298,26 @@ function gaming_hub_ecoflow_merge_bridge_quota( array $delta ) {
 		$delta['ac_in'] = (int) round( $ac_in );
 	}
 
+	$dc_out = gaming_hub_ecoflow_sum_quota(
+		$quota,
+		array(
+			'pd.typec1Watts',
+			'pd.typec2Watts',
+			'pd.usb1Watts',
+			'pd.usb2Watts',
+			'pd.qcUsb1Watts',
+			'pd.qcUsb2Watts',
+			'pd.carWatts',
+			'mppt.carOutWatts',
+		),
+		true
+	);
+	if ( null !== $dc_out ) {
+		$delta['dc_out'] = (int) round( max( 0, (float) $dc_out ) );
+	}
+
 	$delta = gaming_hub_ecoflow_reconcile_delta1500_input_total( $delta );
+	$delta = gaming_hub_ecoflow_reconcile_delta1500_output_total( $delta );
 
 	return gaming_hub_ecoflow_attach_device_pack_eta( gaming_hub_ecoflow_sync_device_activity( $delta ) );
 }

@@ -106,6 +106,10 @@ function gaming_hub_ecoflow_apply_origin_mqtt( array $status ) {
 	if ( ! array_key_exists( 'mqtt_live', $secondary ) ) {
 		$secondary['mqtt_live'] = ! empty( $secondary['online'] );
 	}
+	// Origin may still ship sticky wattsOutSum; prefer live AC/DC ports for Output.
+	if ( function_exists( 'gaming_hub_ecoflow_reconcile_delta1500_output_total' ) ) {
+		$secondary = gaming_hub_ecoflow_reconcile_delta1500_output_total( $secondary );
+	}
 
 	$status['secondary'] = $secondary;
 
