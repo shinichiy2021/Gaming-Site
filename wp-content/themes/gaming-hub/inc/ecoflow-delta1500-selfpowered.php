@@ -32,7 +32,7 @@ define( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_CHARGE_BELOW_SOC', 100.0 );
 /** Emergency floor: always AC-charge at/under this SOC (no solar recovery). */
 define( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_SOC', 5.0 );
 /** Keep rescue AC on until SOC reaches this (hysteresis above the 5% floor). */
-define( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_STOP_SOC', 20.0 );
+define( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_STOP_SOC', 10.0 );
 
 /**
  * Cache path for last Delta AC setpoint (skip duplicate sends).
@@ -345,7 +345,7 @@ function gaming_hub_ecoflow_delta1500_pick_cheap_full_hours( $plan_date, $from_h
 /**
  * Decide the Delta 1500 setpoint for the current local time + SOC.
  *
- * Rescue (any hour): SOC ≤ 5% → reserve 100% + AC charge; keep until SOC ≥ 20%
+ * Rescue (any hour): SOC ≤ 5% → reserve 100% + AC charge; keep until SOC ≥ 10%
  * once rescue has started. Peak 15:00–21:59 → backup reserve 5% (discharge).
  * Inside the cheapest 3 h window, on a charge day with SOC < 100% → reserve 100%
  * + AC charge (grid). Otherwise 5%.
@@ -371,7 +371,7 @@ function gaming_hub_ecoflow_delta1500_selfpowered_decide( $hour, $soc, $charge_d
 		: 5.0;
 	$rescue_stop = defined( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_STOP_SOC' )
 		? (float) GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_STOP_SOC
-		: 20.0;
+		: 10.0;
 	$hour     = (int) $hour;
 	$idx      = ( $hour * 2 ) + ( (int) $minute >= 30 ? 1 : 0 );
 	$hours    = is_array( $window['hours'] ?? null ) ? array_values( array_map( 'intval', $window['hours'] ) ) : array();
