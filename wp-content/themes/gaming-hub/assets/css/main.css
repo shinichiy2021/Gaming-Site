@@ -7898,6 +7898,11 @@ body.home .site-header.is-scrolled {
 	color: var(--color-text-muted);
 }
 
+.ecoflow-cal .ecoflow-rate-legend {
+	margin-top: 4px;
+	font-size: 0.68rem;
+}
+
 .tesla-plan-legend-list {
 	display: flex;
 	flex-wrap: wrap;
@@ -8436,66 +8441,102 @@ body.home .site-header.is-scrolled {
 }
 
 .ecoflow-cal-week-totals {
-	margin: 6px 0 0;
-	font-size: 0.78rem;
+	margin: 4px 0 0;
+	font-size: 0.72rem;
 	color: var(--color-text-muted);
 	font-variant-numeric: tabular-nums;
-	line-height: 1.45;
+	line-height: 1.35;
 }
 
 .ecoflow-cal-month-summary {
-	margin: 0 0 14px;
-	padding: 10px 12px;
+	margin: 0 0 10px;
+	padding: 8px 10px;
 	border: 1px solid rgba(255, 255, 255, 0.08);
 	background: rgba(0, 0, 0, 0.18);
-	font-size: 0.8rem;
+	font-size: 0.74rem;
 	color: var(--color-text-muted);
 	font-variant-numeric: tabular-nums;
-	line-height: 1.5;
+	line-height: 1.4;
 }
 
 /* AI strategy & PV forecast comparison card */
 .ecoflow-ai-strategy {
-	margin: 0 0 16px;
-	padding: 14px 16px 16px;
-	border: 1px solid rgba(0, 200, 83, 0.22);
-	border-radius: 10px;
+	--ai-charge: #3ddc97;
+	--ai-peak: #ff9f1c;
+	--ai-forecast: #6ec6ff;
+	--ai-actual: #00e676;
+	margin: 0 0 12px;
+	padding: 12px 12px 13px;
+	border: 1px solid rgba(0, 200, 83, 0.24);
+	border-radius: 12px;
 	background:
-		linear-gradient(145deg, rgba(0, 40, 24, 0.55) 0%, rgba(8, 12, 16, 0.72) 55%, rgba(0, 0, 0, 0.35) 100%);
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+		radial-gradient(120% 80% at 0% 0%, rgba(0, 200, 83, 0.14), transparent 55%),
+		linear-gradient(160deg, rgba(6, 28, 18, 0.92) 0%, rgba(8, 12, 16, 0.88) 48%, rgba(4, 8, 12, 0.94) 100%);
 }
 
 .ecoflow-ai-strategy.is-default {
 	border-color: rgba(255, 255, 255, 0.1);
 	background:
-		linear-gradient(145deg, rgba(24, 28, 34, 0.7) 0%, rgba(8, 10, 14, 0.75) 100%);
+		linear-gradient(160deg, rgba(24, 28, 34, 0.88) 0%, rgba(8, 10, 14, 0.92) 100%);
 }
 
 .ecoflow-ai-strategy-head {
 	display: flex;
 	align-items: flex-start;
 	justify-content: space-between;
-	gap: 12px;
-	margin-bottom: 12px;
+	gap: 10px;
+	margin-bottom: 10px;
 }
 
 .ecoflow-ai-strategy-head h3 {
-	margin: 2px 0 4px;
-	font-size: 1.05rem;
-	color: #e8f5ee;
+	margin: 1px 0 6px;
+	font-size: 1rem;
+	letter-spacing: 0.01em;
+	color: #eef8f1;
+}
+
+.ecoflow-ai-strategy-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	margin: 0;
+}
+
+.ecoflow-ai-strategy-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 0.68rem;
+	font-variant-numeric: tabular-nums;
+	color: #c8f0d8;
+	background: rgba(0, 200, 83, 0.12);
+	border: 1px solid rgba(0, 200, 83, 0.28);
+}
+
+.ecoflow-ai-strategy-chip.is-muted {
+	color: #b7c4bc;
+	background: rgba(255, 255, 255, 0.05);
+	border-color: rgba(255, 255, 255, 0.1);
+}
+
+.ecoflow-ai-strategy-chip.is-warn {
+	color: #ffd8a8;
+	background: rgba(255, 159, 28, 0.12);
+	border-color: rgba(255, 159, 28, 0.3);
 }
 
 .ecoflow-ai-strategy-badge {
 	flex-shrink: 0;
-	font-size: 0.68rem;
+	font-size: 0.64rem;
 	font-weight: 700;
-	letter-spacing: 0.04em;
+	letter-spacing: 0.05em;
 	text-transform: uppercase;
-	padding: 4px 10px;
+	padding: 5px 9px;
 	border-radius: 999px;
-	border: 1px solid rgba(0, 200, 83, 0.4);
+	border: 1px solid rgba(0, 200, 83, 0.45);
 	color: #7dffb0;
-	background: rgba(0, 200, 83, 0.12);
+	background: rgba(0, 200, 83, 0.14);
 }
 
 .ecoflow-ai-strategy.is-default .ecoflow-ai-strategy-badge {
@@ -8506,53 +8547,151 @@ body.home .site-header.is-scrolled {
 
 .ecoflow-ai-strategy-grid {
 	display: grid;
-	grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-	gap: 14px;
-	margin-bottom: 12px;
+	grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+	gap: 10px;
+	margin-bottom: 10px;
+}
+
+.ecoflow-ai-strategy-panel {
+	padding: 10px;
+	border-radius: 9px;
+	background: rgba(0, 0, 0, 0.28);
+	border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .ecoflow-ai-strategy-label {
 	margin: 0 0 8px;
-	font-size: 0.72rem;
-	font-weight: 600;
-	letter-spacing: 0.04em;
+	font-size: 0.66rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
 	text-transform: uppercase;
-	color: rgba(180, 210, 195, 0.75);
+	color: rgba(180, 210, 195, 0.78);
 }
 
-.ecoflow-ai-strategy-pv-nums {
+.ecoflow-ai-strategy-pv-main {
 	display: grid;
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-	gap: 8px;
-	margin-bottom: 10px;
+	grid-template-columns: 92px minmax(0, 1fr);
+	gap: 10px;
+	align-items: center;
+	margin-bottom: 8px;
 }
 
-.ecoflow-ai-strategy-pv-nums > div {
-	padding: 8px 8px 7px;
-	border-radius: 8px;
-	background: rgba(0, 0, 0, 0.28);
-	border: 1px solid rgba(255, 255, 255, 0.06);
+.ecoflow-ai-strategy-ring {
+	--ring-deg: 0deg;
+	width: 92px;
+	height: 92px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	background: conic-gradient(var(--ai-actual) 0 var(--ring-deg), rgba(255, 255, 255, 0.08) var(--ring-deg) 360deg);
+	position: relative;
 }
 
-.ecoflow-ai-strategy-pv-nums span {
+.ecoflow-ai-strategy-ring::before {
+	content: "";
+	position: absolute;
+	inset: 8px;
+	border-radius: 50%;
+	background: #0a1410;
+	border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.ecoflow-ai-strategy-ring-inner {
+	position: relative;
+	z-index: 1;
+	text-align: center;
+	padding: 0 8px;
+}
+
+.ecoflow-ai-strategy-ring-kicker {
 	display: block;
-	font-size: 0.68rem;
-	color: var(--color-text-muted);
-	margin-bottom: 2px;
+	font-size: 0.62rem;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: rgba(180, 210, 195, 0.7);
 }
 
-.ecoflow-ai-strategy-pv-nums strong {
-	font-size: 0.92rem;
+.ecoflow-ai-strategy-ring-inner strong {
+	display: block;
+	margin-top: 2px;
+	font-size: 1.05rem;
+	line-height: 1.1;
 	font-variant-numeric: tabular-nums;
-	color: #e7fff2;
+	color: #f2fff7;
 }
 
-.ecoflow-ai-strategy-pv-nums strong.is-neg {
+.ecoflow-ai-strategy-ring-inner small {
+	display: block;
+	margin-top: 2px;
+	font-size: 0.64rem;
+	font-variant-numeric: tabular-nums;
+	color: #9dffc0;
+}
+
+.ecoflow-ai-strategy-ring-inner small.is-neg {
 	color: #ffb4a8;
 }
 
-.ecoflow-ai-strategy-pv-nums strong.is-pos {
-	color: #9dffc0;
+.ecoflow-ai-strategy-duel {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+	min-height: 92px;
+}
+
+.ecoflow-ai-strategy-duel-col {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 3px;
+}
+
+.ecoflow-ai-strategy-duel-track {
+	width: 100%;
+	max-width: 38px;
+	height: 56px;
+	border-radius: 8px 8px 4px 4px;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.06);
+	display: flex;
+	align-items: flex-end;
+	overflow: hidden;
+}
+
+.ecoflow-ai-strategy-duel-bar {
+	display: block;
+	width: 100%;
+	min-height: 6%;
+	border-radius: 6px 6px 0 0;
+	transition: height 0.35s ease;
+}
+
+.ecoflow-ai-strategy-duel-bar.is-forecast {
+	background: linear-gradient(180deg, #9ad8ff 0%, var(--ai-forecast) 100%);
+}
+
+.ecoflow-ai-strategy-duel-bar.is-actual {
+	background: linear-gradient(180deg, #7dffb0 0%, var(--ai-actual) 100%);
+}
+
+.ecoflow-ai-strategy-duel-val {
+	font-size: 0.82rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	color: #eef8f1;
+}
+
+.ecoflow-ai-strategy-duel-val::after {
+	content: " kWh";
+	font-size: 0.65rem;
+	font-weight: 600;
+	color: rgba(180, 210, 195, 0.75);
+}
+
+.ecoflow-ai-strategy-duel-lab {
+	font-size: 0.62rem;
+	color: var(--color-text-muted);
 }
 
 .ecoflow-ai-strategy-bar {
@@ -8567,79 +8706,286 @@ body.home .site-header.is-scrolled {
 	height: 100%;
 	border-radius: inherit;
 	background: linear-gradient(90deg, #00a844 0%, #00e676 70%, #b2ff59 100%);
-	box-shadow: 0 0 10px rgba(0, 230, 118, 0.35);
 	transition: width 0.35s ease;
 }
 
+.ecoflow-ai-strategy-bar-caption {
+	display: flex;
+	justify-content: space-between;
+	margin-top: 4px;
+	font-size: 0.62rem;
+	color: rgba(160, 180, 170, 0.7);
+	font-variant-numeric: tabular-nums;
+}
+
 .ecoflow-ai-strategy-hint {
-	margin: 8px 0 0;
+	margin: 6px 0 0;
+	font-size: 0.68rem;
+	line-height: 1.4;
+	color: var(--color-text-muted);
+}
+
+.ecoflow-ai-strategy-spread {
+	margin-bottom: 10px;
+	padding: 8px 9px;
+	border-radius: 9px;
+	background: rgba(255, 255, 255, 0.03);
+	border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.ecoflow-ai-strategy-spread.is-ok {
+	border-color: rgba(0, 200, 83, 0.28);
+	background: rgba(0, 200, 83, 0.07);
+}
+
+.ecoflow-ai-strategy-spread.is-low {
+	border-color: rgba(255, 159, 28, 0.28);
+	background: rgba(255, 159, 28, 0.07);
+}
+
+.ecoflow-ai-strategy-spread-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.ecoflow-ai-strategy-spread-head span {
 	font-size: 0.72rem;
 	color: var(--color-text-muted);
 }
 
-.ecoflow-ai-strategy-list {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: grid;
-	gap: 8px;
+.ecoflow-ai-strategy-spread-head strong {
+	font-size: 1.02rem;
+	font-variant-numeric: tabular-nums;
+	color: #f2fff7;
+	line-height: 1;
 }
 
-.ecoflow-ai-strategy-list li {
-	padding: 8px 10px;
+.ecoflow-ai-strategy-spread-head small {
+	margin-left: 3px;
+	font-size: 0.72rem;
+	font-weight: 600;
+	color: rgba(180, 210, 195, 0.8);
+}
+
+.ecoflow-ai-strategy-spread-track {
+	position: relative;
+	height: 8px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.08);
+	overflow: visible;
+}
+
+.ecoflow-ai-strategy-spread-fill {
+	display: block;
+	height: 100%;
+	border-radius: inherit;
+	background: linear-gradient(90deg, #ff9f1c 0%, #00e676 100%);
+}
+
+.ecoflow-ai-strategy-spread-mark {
+	position: absolute;
+	top: -3px;
+	bottom: -3px;
+	width: 2px;
+	margin-left: -1px;
+	background: #fff;
+	box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35);
+}
+
+.ecoflow-ai-strategy-spread-caption {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 5px;
+	font-size: 0.63rem;
+	color: rgba(180, 200, 190, 0.82);
+}
+
+.ecoflow-ai-strategy-devices {
+	display: grid;
+	gap: 6px;
+}
+
+.ecoflow-ai-strategy-device {
+	padding: 8px 9px;
 	border-radius: 8px;
-	background: rgba(0, 0, 0, 0.28);
+	background: rgba(0, 0, 0, 0.22);
 	border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.ecoflow-ai-strategy-list span {
-	display: block;
-	font-size: 0.68rem;
-	color: var(--color-text-muted);
-	margin-bottom: 2px;
+.ecoflow-ai-strategy-device header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 6px;
 }
 
-.ecoflow-ai-strategy-list strong {
-	display: block;
-	font-size: 0.84rem;
+.ecoflow-ai-strategy-device-name {
+	font-size: 0.72rem;
+	font-weight: 700;
+	color: #dff5e8;
+}
+
+.ecoflow-ai-strategy-soc {
+	font-size: 0.98rem;
+	font-variant-numeric: tabular-nums;
+	color: #f2fff7;
+	line-height: 1;
+}
+
+.ecoflow-ai-strategy-soc small {
+	margin-left: 1px;
+	font-size: 0.7rem;
+	font-weight: 650;
+	color: rgba(180, 210, 195, 0.8);
+}
+
+.ecoflow-ai-strategy-timeline {
+	position: relative;
+	height: 10px;
+	border-radius: 999px;
+	background:
+		repeating-linear-gradient(
+			90deg,
+			rgba(255, 255, 255, 0.05) 0,
+			rgba(255, 255, 255, 0.05) 1px,
+			transparent 1px,
+			transparent calc(100% / 6)
+		),
+		rgba(255, 255, 255, 0.05);
+	overflow: hidden;
+	margin-bottom: 6px;
+}
+
+.ecoflow-ai-strategy-timeline > span {
+	position: absolute;
+	top: 1px;
+	bottom: 1px;
+	border-radius: 999px;
+}
+
+.ecoflow-ai-strategy-timeline > span.is-charge {
+	background: var(--ai-charge);
+	opacity: 0.9;
+}
+
+.ecoflow-ai-strategy-timeline > span.is-peak {
+	background: var(--ai-peak);
+	opacity: 0.88;
+}
+
+.ecoflow-ai-strategy-device-meta {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 4px 8px;
+	margin: 0;
+}
+
+.ecoflow-ai-strategy-device-meta div {
+	min-width: 0;
+}
+
+.ecoflow-ai-strategy-device-meta dt {
+	margin: 0;
+	font-size: 0.64rem;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: rgba(160, 180, 170, 0.75);
+}
+
+.ecoflow-ai-strategy-device-meta dd {
+	margin: 1px 0 0;
+	font-size: 0.76rem;
 	font-variant-numeric: tabular-nums;
 	color: #e8f0ea;
-	line-height: 1.35;
 }
 
-.ecoflow-ai-strategy-list small {
-	display: block;
-	margin-top: 2px;
-	font-size: 0.7rem;
-	color: rgba(160, 190, 175, 0.8);
+.ecoflow-ai-strategy-legend {
+	display: flex;
+	gap: 12px;
+	margin-top: 6px;
+	font-size: 0.62rem;
+	color: rgba(180, 200, 190, 0.85);
+}
+
+.ecoflow-ai-strategy-legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.ecoflow-ai-strategy-legend span::before {
+	content: "";
+	width: 10px;
+	height: 10px;
+	border-radius: 999px;
+}
+
+.ecoflow-ai-strategy-legend span.is-charge::before {
+	background: var(--ai-charge);
+}
+
+.ecoflow-ai-strategy-legend span.is-peak::before {
+	background: var(--ai-peak);
 }
 
 .ecoflow-ai-strategy-reason {
-	padding-top: 4px;
-	border-top: 1px solid rgba(255, 255, 255, 0.06);
+	padding: 9px 10px 1px;
+	border-radius: 9px;
+	background: rgba(0, 0, 0, 0.22);
+	border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .ecoflow-ai-strategy-text {
-	margin: 0;
-	font-size: 0.84rem;
-	line-height: 1.55;
-	color: #d5e6dc;
+	margin: 0 0 8px;
+	font-size: 0.8rem;
+	line-height: 1.5;
+	color: #d7e8de;
 	white-space: pre-wrap;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 860px) {
 	.ecoflow-ai-strategy-grid {
 		grid-template-columns: 1fr;
 	}
+}
 
-	.ecoflow-ai-strategy-pv-nums {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-
+@media (max-width: 560px) {
 	.ecoflow-ai-strategy-head {
 		flex-direction: column;
 		align-items: stretch;
 	}
+
+	.ecoflow-ai-strategy-pv-main {
+		grid-template-columns: 1fr;
+		justify-items: center;
+	}
+
+	.ecoflow-ai-strategy-duel {
+		width: 100%;
+	}
+
+	.ecoflow-ai-strategy-spread-caption {
+		flex-direction: column;
+		gap: 2px;
+	}
+}
+
+.ecoflow-cal-week-head {
+	margin-bottom: 6px;
+}
+
+.ecoflow-cal-chart-label,
+.ecoflow-cal-week-label {
+	font-size: 0.76rem;
+}
+
+.ecoflow-cal-weekdays span {
+	font-size: 0.7rem;
 }
 
 .ecoflow-cal-month-line {
@@ -8647,7 +8993,29 @@ body.home .site-header.is-scrolled {
 }
 
 .ecoflow-cal-month-line + .ecoflow-cal-month-line {
-	margin-top: 4px;
+	margin-top: 3px;
+}
+
+.ecoflow-cal .ecoflow-plan-head {
+	margin-bottom: 10px;
+}
+
+.ecoflow-cal .ecoflow-plan-head h3 {
+	font-size: 1rem;
+}
+
+.ecoflow-cal .ecoflow-plan-note {
+	font-size: 0.76rem;
+	line-height: 1.4;
+}
+
+.ecoflow-cal .ecoflow-plan-limits {
+	font-size: 0.76rem;
+}
+
+.ecoflow-cal .ecoflow-plan-cancel {
+	padding: 6px 9px;
+	font-size: 0.72rem;
 }
 
 .ecoflow-cal .ecoflow-cal-eff-save {
@@ -8762,8 +9130,8 @@ body.home .site-header.is-scrolled {
 }
 
 .ecoflow-cal .ecoflow-plan-slots {
-	grid-template-columns: repeat(7, minmax(8.75rem, 1fr));
-	width: max(100%, calc(7 * 8.75rem + 6 * 8px));
+	grid-template-columns: repeat(7, minmax(7.5rem, 1fr));
+	width: max(100%, calc(7 * 7.5rem + 6 * 8px));
 	max-height: none;
 	overflow: visible;
 }
@@ -8771,6 +9139,8 @@ body.home .site-header.is-scrolled {
 .ecoflow-cal-board .ecoflow-plan-slot {
 	min-width: 0;
 	overflow-wrap: anywhere;
+	padding: 8px 7px 7px;
+	min-height: 108px;
 }
 
 .ecoflow-cal .ecoflow-plan-slot.is-blank {
@@ -8783,6 +9153,17 @@ body.home .site-header.is-scrolled {
 
 .ecoflow-cal .ecoflow-plan-slot b {
 	font-weight: 600;
+}
+
+.ecoflow-cal .ecoflow-plan-slot-hour {
+	margin-bottom: 4px;
+	font-size: 0.78rem;
+}
+
+.ecoflow-cal .ecoflow-plan-slot-mode,
+.ecoflow-cal .ecoflow-plan-slot-yen {
+	font-size: 0.64rem;
+	line-height: 1.3;
 }
 
 .ecoflow-cal .ecoflow-plan-slot-watts,
@@ -8798,7 +9179,7 @@ body.home .site-header.is-scrolled {
 	.ecoflow-cal-board .ecoflow-cal-weekdays,
 	.ecoflow-cal .ecoflow-plan-slots {
 		gap: 6px;
-		width: max(100%, calc(7 * 8.75rem + 6 * 6px));
+		width: max(100%, calc(7 * 7.5rem + 6 * 6px));
 	}
 
 	.ecoflow-cal .ecoflow-plan-slot {
