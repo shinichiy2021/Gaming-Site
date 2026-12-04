@@ -55,6 +55,8 @@ services:
       TESLA_TELEMETRY_BRIDGE_TOKEN: ${TESLA_TELEMETRY_BRIDGE_TOKEN:-}
       GAMING_HUB_ENERGY_ORIGIN: ${GAMING_HUB_ENERGY_ORIGIN:-}
       CRYPTO_APP_URL: ${CRYPTO_APP_URL:-https://shinichiy-gaming-hub.com/portfolio}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
     volumes:
       - wp_data:/var/www/html
       - ./wp-content/themes/gaming-hub:/var/www/html/wp-content/themes/gaming-hub
