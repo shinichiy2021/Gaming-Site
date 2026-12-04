@@ -21,11 +21,27 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** Only recipient for optimizer mail. */
 define( 'GAMING_HUB_AI_OPTIMIZER_MAIL_TO', 'shinichi.y2020@gmail.com' );
 
-/** Gemini model endpoint (key appended at call time). */
-define(
-	'GAMING_HUB_AI_OPTIMIZER_GEMINI_URL',
-	'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
-);
+/**
+ * Gemini model id (override with GEMINI_MODEL).
+ * New AI Studio keys reject gemini-2.5-flash; prefer 3.5 flash-lite.
+ */
+function gaming_hub_ai_optimizer_gemini_model() {
+	$env = getenv( 'GEMINI_MODEL' );
+	if ( is_string( $env ) && '' !== trim( $env ) ) {
+		return trim( $env );
+	}
+
+	return 'gemini-3.5-flash-lite';
+}
+
+/**
+ * Gemini generateContent URL (key appended at call time).
+ */
+function gaming_hub_ai_optimizer_gemini_url() {
+	$model = rawurlencode( gaming_hub_ai_optimizer_gemini_model() );
+
+	return 'https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent';
+}
 
 /**
  * Absolute path to strategy_config.json (ecoflow-cache).
@@ -899,7 +915,7 @@ function gaming_hub_ai_optimizer_call_gemini( $prompt, array $ctx ) {
 		return new WP_Error( 'gemini_no_key', 'GEMINI_API_KEY is not set.' );
 	}
 
-	$url  = GAMING_HUB_AI_OPTIMIZER_GEMINI_URL . '?key=' . rawurlencode( trim( $key ) );
+	$url  = gaming_hub_ai_optimizer_gemini_url() . '?key=' . rawurlencode( trim( $key ) );
 	$body = array(
 		'contents'         => array(
 			array(
