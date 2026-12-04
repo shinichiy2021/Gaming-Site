@@ -1091,6 +1091,86 @@ function gaming_hub_ecoflow_selfpowered_save_cache( array $cache ) {
 }
 
 /**
+ * Append one control-cycle detail line (reserve / SOC / AC / charge watts).
+ * Path: wp-content/ecoflow-cache/logs/detail_YYYY-MM-DD.jsonl
+ *
+ * @param array<string, mixed> $row Log row.
+ */
+function gaming_hub_ecoflow_control_append_detail_log( array $row ) {
+	$dir = function_exists( 'gaming_hub_ecoflow_bridge_cache_dir' )
+		? trailingslashit( gaming_hub_ecoflow_bridge_cache_dir() ) . 'logs'
+		: ( WP_CONTENT_DIR . '/ecoflow-cache/logs' );
+	if ( ! is_dir( $dir ) ) {
+		wp_mkdir_p( $dir );
+	}
+	$date = isset( $row['date'] ) ? (string) $row['date'] : wp_date( 'Y-m-d' );
+	$path = trailingslashit( $dir ) . 'detail_' . $date . '.jsonl';
+	$line = wp_json_encode( $row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+	if ( ! is_string( $line ) ) {
+		return;
+	}
+	file_put_contents( $path, $line . "\n", FILE_APPEND | LOCK_EX );
+}
+
+/**
+ * Best-effort live watts from status transient (no extra API call).
+ *
+ * @param string $device pro|delta.
+ * @return array{ac_in_w: float|null, input_w: float|null, output_w: float|null, charge_w: float|null, discharge_w: float|null}
+ */
+function gaming_hub_ecoflow_control_live_watts( $device = 'pro' ) {
+	$empty = array(
+		'ac_in_w'      => null,
+		'input_w'      => null,
+		'output_w'     => null,
+		'charge_w'     => null,
+		'discharge_w'  => null,
+	);
+	$key = defined( 'GAMING_HUB_ECOFLOW_STATUS_CACHE_KEY' ) ? GAMING_HUB_ECOFLOW_STATUS_CACHE_KEY : '';
+	if ( '' === $key ) {
+		return $empty;
+	}
+	$status = get_transient( $key );
+	if ( ! is_array( $status ) ) {
+		return $empty;
+	}
+
+	$src = 'delta' === $device
+		? ( is_array( $status['secondary'] ?? null ) ? $status['secondary'] : array() )
+		: $status;
+
+	$ac_in  = isset( $src['ac_in'] ) && is_numeric( $src['ac_in'] ) ? (float) $src['ac_in'] : null;
+	$input  = isset( $src['input'] ) && is_numeric( $src['input'] ) ? (float) $src['input'] : null;
+	$output = isset( $src['output'] ) && is_numeric( $src['output'] ) ? (float) $src['output'] : null;
+	if ( null === $input && isset( $src['powInSumW'] ) && is_numeric( $src['powInSumW'] ) ) {
+		$input = (float) $src['powInSumW'];
+	}
+	if ( null === $output && isset( $src['powOutSumW'] ) && is_numeric( $src['powOutSumW'] ) ) {
+		$output = (float) $src['powOutSumW'];
+	}
+
+	$charge    = null;
+	$discharge = null;
+	if ( null !== $ac_in && $ac_in > 5 ) {
+		$charge = $ac_in;
+	} elseif ( null !== $input && $input > 5 && ( null === $output || $input > $output ) ) {
+		$charge = $input - max( 0.0, (float) ( $src['solar_in'] ?? $src['solar'] ?? 0 ) );
+		$charge = $charge > 0 ? $charge : null;
+	}
+	if ( null !== $output && $output > 5 && ( null === $input || $output > (float) $input ) ) {
+		$discharge = $output;
+	}
+
+	return array(
+		'ac_in_w'     => null !== $ac_in ? round( $ac_in, 1 ) : null,
+		'input_w'     => null !== $input ? round( $input, 1 ) : null,
+		'output_w'    => null !== $output ? round( $output, 1 ) : null,
+		'charge_w'    => null !== $charge ? round( max( 0.0, $charge ), 1 ) : null,
+		'discharge_w' => null !== $discharge ? round( max( 0.0, $discharge ), 1 ) : null,
+	);
+}
+
+/**
  * Run one control cycle.
  *
  * @param bool $dry_run Skip PUT.
@@ -1170,7 +1250,19 @@ function gaming_hub_ecoflow_selfpowered_reserve_run( $dry_run = false ) {
 		gaming_hub_ecoflow_selfpowered_save_cache( $cache );
 	}
 
-	return array(
+	$live = gaming_hub_ecoflow_control_live_watts( 'pro' );
+	$hold = gaming_hub_ecoflow_selfpowered_hold_reserve( (float) $soc );
+	$phase = (string) ( $decision['phase'] ?? '' );
+	$grid_charge_w = null;
+	$bypass_err    = null;
+	if ( in_array( $phase, array( 'charge', 'topup', 'grid_charge' ), true ) || $watts > 0 ) {
+		$grid_charge_w = null !== $live['ac_in_w'] ? $live['ac_in_w'] : $live['charge_w'];
+	}
+	if ( in_array( $phase, array( 'hold', 'bypass', 'standby' ), true ) || ( $watts <= 0 && $reserve > 5 ) ) {
+		$bypass_err = (int) $reserve - (int) $hold;
+	}
+
+	$result = array(
 		'ok'         => '' === $error,
 		'error'      => $error,
 		'at'         => $now->format( 'c' ),
@@ -1189,6 +1281,37 @@ function gaming_hub_ecoflow_selfpowered_reserve_run( $dry_run = false ) {
 		'sent'       => $sent,
 		'dry_run'    => (bool) $dry_run,
 	);
+
+	if ( ! $dry_run ) {
+		gaming_hub_ecoflow_control_append_detail_log(
+			array(
+				'ts'                 => $now->format( 'c' ),
+				'date'               => $now->format( 'Y-m-d' ),
+				'device'             => 'pro',
+				'phase'              => $phase,
+				'reserve'            => $reserve,
+				'hold_reserve'       => $hold,
+				'soc'                => round( (float) $soc, 2 ),
+				'charge_setpoint_w'  => $watts,
+				'ac_in_w'            => $live['ac_in_w'],
+				'input_w'            => $live['input_w'],
+				'output_w'           => $live['output_w'],
+				'charge_w'           => $live['charge_w'],
+				'discharge_w'        => $live['discharge_w'],
+				'grid_charge_w'      => $grid_charge_w,
+				'bypass_error_pct'   => $bypass_err,
+				'charge_day'         => ! empty( $prices['charge_day'] ),
+				'spread'             => $prices['spread'],
+				'skipped'            => $skipped,
+				'sent'               => $sent,
+				'ok'                 => '' === $error,
+				'error'              => $error,
+				'reason'             => $decision['reason'],
+			)
+		);
+	}
+
+	return $result;
 }
 
 /**

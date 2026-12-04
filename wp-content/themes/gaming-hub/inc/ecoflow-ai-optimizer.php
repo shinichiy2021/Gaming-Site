@@ -1312,3 +1312,97 @@ function gaming_hub_ai_optimizer_fail( array $result, $prior, array $review, $er
 
 	return $result;
 }
+
+/**
+ * Dashboard card payload: strategy_config + today's PV actual vs forecast.
+ * Falls back to safe “default running” when file missing or date mismatched.
+ *
+ * @return array<string, mixed>
+ */
+function gaming_hub_ecoflow_ai_strategy_card_payload() {
+	$today    = wp_date( 'Y-m-d' );
+	$tomorrow = wp_date( 'Y-m-d', strtotime( '+1 day' ) );
+	$default  = gaming_hub_ai_optimizer_default_config( $tomorrow );
+	$config   = gaming_hub_ai_optimizer_read_config();
+
+	$target = is_array( $config ) ? (string) ( $config['target_date'] ?? '' ) : '';
+	$usable = is_array( $config ) && ( $target === $today || $target === $tomorrow );
+
+	$source = $usable ? $config : $default;
+	$mode   = $usable ? 'ai' : 'default';
+
+	$actual_pv = 0.0;
+	if ( function_exists( 'gaming_hub_ecoflow_energy_month_days' ) ) {
+		$log = gaming_hub_ecoflow_energy_month_days( substr( $today, 0, 7 ) );
+		$row = isset( $log[ $today ] ) && is_array( $log[ $today ] ) ? $log[ $today ] : null;
+		if ( $row ) {
+			$bal       = gaming_hub_ecoflow_energy_day_balance( $row );
+			$actual_pv = null !== ( $bal['solar_kwh'] ?? null ) ? (float) $bal['solar_kwh'] : 0.0;
+		}
+	}
+	if ( $actual_pv <= 0 && function_exists( 'gaming_hub_ecoflow_energy_today_solar' ) ) {
+		$solar     = gaming_hub_ecoflow_energy_today_solar( null );
+		$pro_wh    = max( 0.0, (float) ( $solar['pro_wh'] ?? 0 ) );
+		$delta_wh  = max( 0.0, (float) ( $solar['delta_wh'] ?? 0 ) ) + max( 0.0, (float) ( $solar['pro_lv_wh'] ?? 0 ) );
+		$actual_pv = round( ( $pro_wh + $delta_wh ) / 1000.0, 2 );
+	}
+	$actual_pv = round( max( 0.0, $actual_pv ), 2 );
+
+	$forecast_pv = null;
+	$compare_ok  = false;
+	if ( $usable && $target === $today ) {
+		$forecast_pv = round( max( 0.0, (float) ( $source['forecast_pv_kwh'] ?? 0 ) ), 2 );
+		$compare_ok  = true;
+	} elseif ( $usable && $target === $tomorrow ) {
+		$forecast_pv = round( max( 0.0, (float) ( $source['forecast_pv_kwh'] ?? 0 ) ), 2 );
+		$compare_ok  = false;
+	}
+
+	$achievement = null;
+	$delta_kwh   = null;
+	$progress    = 0.0;
+	if ( $compare_ok && null !== $forecast_pv ) {
+		$delta_kwh = round( $actual_pv - $forecast_pv, 2 );
+		if ( $forecast_pv > 0.01 ) {
+			$achievement = round( ( $actual_pv / $forecast_pv ) * 100, 1 );
+			$progress    = max( 0.0, min( 100.0, $achievement ) );
+		} elseif ( $actual_pv > 0 ) {
+			$achievement = 100.0;
+			$progress    = 100.0;
+		}
+	}
+
+	$pro = is_array( $source['pro'] ?? null ) ? $source['pro'] : $default['pro'];
+	$d15 = is_array( $source['d1500'] ?? null ) ? $source['d1500'] : $default['d1500'];
+
+	return array(
+		'mode'                   => $mode,
+		'today'                  => $today,
+		'target_date'            => (string) ( $source['target_date'] ?? $tomorrow ),
+		'location'               => (string) ( $source['location'] ?? 'Tajimi, Gifu' ),
+		'forecast_pv_kwh'        => $forecast_pv,
+		'afternoon_pv_kwh'       => isset( $source['afternoon_pv_kwh'] ) ? round( (float) $source['afternoon_pv_kwh'], 2 ) : null,
+		'actual_pv_kwh'          => $actual_pv,
+		'pv_compare_ready'       => $compare_ok,
+		'pv_achievement_pct'     => $achievement,
+		'pv_delta_kwh'           => $delta_kwh,
+		'pv_progress_pct'        => $progress,
+		'price_spread'           => isset( $source['price_spread'] ) ? round( (float) $source['price_spread'], 2 ) : null,
+		'price_spread_threshold' => isset( $source['price_spread_threshold'] ) ? round( (float) $source['price_spread_threshold'], 2 ) : null,
+		'ai_reasoning'           => (string) ( $source['ai_reasoning'] ?? '' ),
+		'updated_at'             => (string) ( $source['updated_at'] ?? '' ),
+		'pro'                    => array(
+			'charge_start' => (string) ( $pro['charge_start'] ?? '13:30' ),
+			'charge_end'   => (string) ( $pro['charge_end'] ?? '15:00' ),
+			'target_soc'   => (int) ( $pro['target_soc'] ?? 80 ),
+			'peak_start'   => (string) ( $pro['peak_start'] ?? '15:00' ),
+			'peak_end'     => (string) ( $pro['peak_end'] ?? '22:00' ),
+		),
+		'd1500'                  => array(
+			'charge_hours' => (int) ( $d15['charge_hours'] ?? 3 ),
+			'target_soc'   => (int) ( $d15['target_soc'] ?? 100 ),
+			'peak_start'   => (string) ( $d15['peak_start'] ?? '15:00' ),
+			'peak_end'     => (string) ( $d15['peak_end'] ?? '22:00' ),
+		),
+	);
+}

@@ -1906,11 +1906,34 @@ function gaming_hub_render_ecoflow_calendar( $extra = array() ) {
 		? $extra['energy']
 		: gaming_hub_ecoflow_energy_month_payload( $month, $status );
 
+	if ( empty( $extra['skip_ai_strategy'] ) && function_exists( 'gaming_hub_render_ecoflow_ai_strategy_card' ) ) {
+		gaming_hub_render_ecoflow_ai_strategy_card();
+	}
+
 	get_template_part(
 		'template-parts/ecoflow',
 		'calendar',
 		array(
 			'calendar' => $cal,
+		)
+	);
+}
+
+/**
+ * Render AI strategy & PV forecast comparison card.
+ *
+ * @param array<string, mixed>|null $card Optional prebuilt payload.
+ */
+function gaming_hub_render_ecoflow_ai_strategy_card( $card = null ) {
+	if ( ! function_exists( 'gaming_hub_ecoflow_ai_strategy_card_payload' ) ) {
+		return;
+	}
+	$payload = is_array( $card ) ? $card : gaming_hub_ecoflow_ai_strategy_card_payload();
+	get_template_part(
+		'template-parts/ecoflow',
+		'ai-strategy',
+		array(
+			'card' => $payload,
 		)
 	);
 }

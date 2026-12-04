@@ -601,7 +601,26 @@ function gaming_hub_ecoflow_delta1500_selfpowered_run( $dry_run = false ) {
 		gaming_hub_ecoflow_delta1500_selfpowered_save_cache( $cache );
 	}
 
-	return array(
+	$live  = function_exists( 'gaming_hub_ecoflow_control_live_watts' )
+		? gaming_hub_ecoflow_control_live_watts( 'delta' )
+		: array(
+			'ac_in_w'     => null,
+			'input_w'     => null,
+			'output_w'    => null,
+			'charge_w'    => null,
+			'discharge_w' => null,
+		);
+	$phase = (string) ( $decision['phase'] ?? '' );
+	$grid_charge_w = ( $watts > 0 || false !== strpos( $phase, 'charge' ) || 'rescue_floor' === $phase )
+		? ( null !== $live['ac_in_w'] ? $live['ac_in_w'] : (float) $watts )
+		: null;
+	$bypass_err = null;
+	if ( $watts <= 0 && $reserve <= 5 ) {
+		// Peak / idle: reserve floor; tracking error vs intended idle reserve.
+		$bypass_err = (int) $reserve - 5;
+	}
+
+	$result = array(
 		'ok'            => '' === $error,
 		'error'         => $error,
 		'at'            => $now->format( 'c' ),
@@ -624,8 +643,39 @@ function gaming_hub_ecoflow_delta1500_selfpowered_run( $dry_run = false ) {
 		'skipped'       => $skipped,
 		'sent'          => $sent,
 		'dry_run'       => (bool) $dry_run,
-		'no_solar'   => true,
+		'no_solar'      => true,
 	);
+
+	if ( ! $dry_run && function_exists( 'gaming_hub_ecoflow_control_append_detail_log' ) ) {
+		gaming_hub_ecoflow_control_append_detail_log(
+			array(
+				'ts'                => $now->format( 'c' ),
+				'date'              => $now->format( 'Y-m-d' ),
+				'device'            => 'delta1500',
+				'phase'             => $phase,
+				'reserve'           => $reserve,
+				'soc'               => round( (float) $soc, 2 ),
+				'charge_setpoint_w' => $watts,
+				'load_w'            => (int) round( $load_w ),
+				'ac_in_w'           => $live['ac_in_w'],
+				'input_w'           => $live['input_w'],
+				'output_w'          => $live['output_w'],
+				'charge_w'          => $live['charge_w'],
+				'discharge_w'       => $live['discharge_w'],
+				'grid_charge_w'     => null !== $grid_charge_w ? round( (float) $grid_charge_w, 1 ) : null,
+				'bypass_error_pct'  => $bypass_err,
+				'charge_day'        => ! empty( $prices['charge_day'] ),
+				'spread'            => $prices['spread'],
+				'skipped'           => $skipped,
+				'sent'              => $sent,
+				'ok'                => '' === $error,
+				'error'             => $error,
+				'reason'            => $decision['reason'],
+			)
+		);
+	}
+
+	return $result;
 }
 
 /**

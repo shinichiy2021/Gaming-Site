@@ -174,6 +174,11 @@ $async  = ! empty( $args['async'] ) && ! is_wp_error( $status );
 			role="status"
 			<?php echo $notice_fresh ? '' : 'hidden'; ?>
 		><?php echo $notice_fresh ? esc_html( (string) ( $send_notice['message'] ?? '' ) ) : ''; ?></div>
+		<?php
+		if ( function_exists( 'gaming_hub_render_ecoflow_ai_strategy_card' ) ) {
+			gaming_hub_render_ecoflow_ai_strategy_card();
+		}
+		?>
 		<div
 			class="ecoflow-plan<?php echo $needs_grid ? ' is-deficit' : ' is-ok'; ?><?php echo $approved ? ' is-approved' : ''; ?><?php echo $stale ? ' is-stale' : ''; ?>"
 			data-plan-id="<?php echo esc_attr( $plan['plan_id'] ?? '' ); ?>"
