@@ -456,19 +456,24 @@ function gaming_hub_ai_optimizer_today_review( $prior_config = null ) {
 /**
  * Fetch Open-Meteo shortwave for Tajimi; compute day / afternoon PV kWh (1.5 kW × 0.75).
  *
+ * @param string|null $target_date Y-m-d (default: tomorrow).
  * @return array{forecast_pv_kwh: float, afternoon_pv_kwh: float, target_date: string, hours: array<int, float>}|WP_Error
  */
-function gaming_hub_ai_optimizer_fetch_pv_forecast() {
-	$target = wp_date( 'Y-m-d', strtotime( '+1 day' ) );
+function gaming_hub_ai_optimizer_fetch_pv_forecast( $target_date = null ) {
+	$target = is_string( $target_date ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $target_date )
+		? $target_date
+		: wp_date( 'Y-m-d', strtotime( '+1 day' ) );
 	$bases  = function_exists( 'gaming_hub_tajimi_open_meteo_forecast_urls' )
 		? gaming_hub_tajimi_open_meteo_forecast_urls()
 		: array( 'https://api.open-meteo.com/v1/forecast', 'https://previous-runs-api.open-meteo.com/v1/forecast' );
 
+	// Include past_days so same-day catch-up still sees today's irradiance curve.
 	$query = array(
 		'latitude'      => 35.3328,
 		'longitude'     => 137.1286,
 		'hourly'        => 'shortwave_radiation,cloud_cover',
 		'timezone'      => 'Asia/Tokyo',
+		'past_days'     => 1,
 		'forecast_days' => 2,
 	);
 
@@ -538,7 +543,8 @@ function gaming_hub_ai_optimizer_fetch_pv_forecast() {
 }
 
 /**
- * Tomorrow Looop 48-slot price stats + breakeven spread.
+ * Looop 48-slot price stats for a plan day + breakeven spread.
+ * Prefers tomorrow; when unpublished (common before ~evening), falls back to today.
  *
  * @param float $cumulative_loss_rate Loss % from history.
  * @return array<string, mixed>|WP_Error
@@ -549,25 +555,42 @@ function gaming_hub_ai_optimizer_looop_tomorrow( $cumulative_loss_rate ) {
 		return $forecast;
 	}
 
-	$slots = array();
-	if ( ! empty( $forecast['days']['tomorrow']['slots'] ) && is_array( $forecast['days']['tomorrow']['slots'] ) ) {
-		$slots = $forecast['days']['tomorrow']['slots'];
-	} elseif ( ! empty( $forecast['tomorrow']['slots'] ) && is_array( $forecast['tomorrow']['slots'] ) ) {
-		$slots = $forecast['tomorrow']['slots'];
-	}
+	$today    = wp_date( 'Y-m-d' );
+	$tomorrow = wp_date( 'Y-m-d', strtotime( '+1 day' ) );
 
-	if ( empty( $slots ) ) {
-		$slots = gaming_hub_ai_optimizer_looop_tomorrow_slots_raw();
-		if ( is_wp_error( $slots ) ) {
-			return $slots;
+	$tomorrow_slots = array();
+	if ( ! empty( $forecast['days']['tomorrow']['slots'] ) && is_array( $forecast['days']['tomorrow']['slots'] ) ) {
+		$tomorrow_slots = $forecast['days']['tomorrow']['slots'];
+	} elseif ( ! empty( $forecast['tomorrow']['slots'] ) && is_array( $forecast['tomorrow']['slots'] ) ) {
+		$tomorrow_slots = $forecast['tomorrow']['slots'];
+	}
+	if ( empty( $tomorrow_slots ) ) {
+		$raw = gaming_hub_ai_optimizer_looop_tomorrow_slots_raw();
+		if ( ! is_wp_error( $raw ) && ! empty( $raw ) ) {
+			$tomorrow_slots = $raw;
 		}
 	}
 
-	if ( empty( $slots ) ) {
-		return new WP_Error( 'looop_no_tomorrow', 'Tomorrow Looop slots unavailable.' );
+	$today_slots = array();
+	if ( ! empty( $forecast['days']['today']['slots'] ) && is_array( $forecast['days']['today']['slots'] ) ) {
+		$today_slots = $forecast['days']['today']['slots'];
 	}
 
-	$prices = array();
+	$slot_source = 'tomorrow';
+	$target_date = $tomorrow;
+	$slots       = $tomorrow_slots;
+	if ( count( $tomorrow_slots ) < 10 ) {
+		// Morning / pre-publish: plan for today so the dashboard is not stuck on defaults.
+		if ( count( $today_slots ) >= 10 ) {
+			$slots       = $today_slots;
+			$target_date = $today;
+			$slot_source = 'today_fallback';
+		} else {
+			return new WP_Error( 'looop_no_slots', 'Looop slots unavailable for today and tomorrow.' );
+		}
+	}
+
+	$prices  = array();
 	$daytime = array();
 	foreach ( $slots as $slot ) {
 		if ( ! is_array( $slot ) ) {
@@ -578,7 +601,7 @@ function gaming_hub_ai_optimizer_looop_tomorrow( $cumulative_loss_rate ) {
 			continue;
 		}
 		$prices[] = $p;
-		$h = isset( $slot['hour'] ) ? (int) $slot['hour'] : null;
+		$h        = isset( $slot['hour'] ) ? (int) $slot['hour'] : null;
 		if ( null === $h && ! empty( $slot['datetime'] ) ) {
 			$h = (int) substr( (string) $slot['datetime'], 11, 2 );
 		}
@@ -588,17 +611,17 @@ function gaming_hub_ai_optimizer_looop_tomorrow( $cumulative_loss_rate ) {
 	}
 
 	if ( count( $prices ) < 10 ) {
-		return new WP_Error( 'looop_sparse', 'Tomorrow price slots too sparse (' . count( $prices ) . ').' );
+		return new WP_Error( 'looop_sparse', 'Looop price slots too sparse (' . count( $prices ) . ').' );
 	}
 
-	$min = min( $prices );
-	$max = max( $prices );
-	$spread = round( $max - $min, 2 );
+	$min         = min( $prices );
+	$max         = max( $prices );
+	$spread      = round( $max - $min, 2 );
 	$avg_daytime = ! empty( $daytime )
 		? round( array_sum( $daytime ) / count( $daytime ), 2 )
 		: round( array_sum( $prices ) / count( $prices ), 2 );
 
-	$loss = max( 0.0, (float) $cumulative_loss_rate );
+	$loss      = max( 0.0, (float) $cumulative_loss_rate );
 	$breakeven = round(
 		$avg_daytime * ( ( 1.0 / max( 0.5, 1.0 - ( $loss / 100.0 ) ) ) - 1.0 ),
 		2
@@ -607,15 +630,16 @@ function gaming_hub_ai_optimizer_looop_tomorrow( $cumulative_loss_rate ) {
 	$cheap_window = gaming_hub_ai_optimizer_cheapest_window( $slots, 5, 6 ); // 2.5–3.0 h
 
 	return array(
-		'target_date'        => wp_date( 'Y-m-d', strtotime( '+1 day' ) ),
-		'slot_count'         => count( $prices ),
-		'min_price'          => round( $min, 2 ),
-		'max_price'          => round( $max, 2 ),
-		'price_spread'       => $spread,
-		'avg_daytime_price'  => $avg_daytime,
-		'breakeven_spread'   => $breakeven,
-		'cheapest_window'    => $cheap_window,
-		'slots_sample'       => array_slice(
+		'target_date'       => $target_date,
+		'slot_source'       => $slot_source,
+		'slot_count'        => count( $prices ),
+		'min_price'         => round( $min, 2 ),
+		'max_price'         => round( $max, 2 ),
+		'price_spread'      => $spread,
+		'avg_daytime_price' => $avg_daytime,
+		'breakeven_spread'  => $breakeven,
+		'cheapest_window'   => $cheap_window,
+		'slots_sample'      => array_slice(
 			array_map(
 				static function ( $s ) {
 					return array(
@@ -1110,15 +1134,20 @@ function gaming_hub_ai_optimizer_run( $dry_run = false, $skip_gemini = false ) {
 	$history = gaming_hub_ai_optimizer_collect_history( 14 );
 	$review  = gaming_hub_ai_optimizer_today_review( $prior );
 
-	$pv = gaming_hub_ai_optimizer_fetch_pv_forecast();
-	if ( is_wp_error( $pv ) ) {
-		return gaming_hub_ai_optimizer_fail( $result, $prior, $review, $pv->get_error_message(), $dry_run );
-	}
-
+	// Resolve plan day from Looop availability first (tomorrow, else today catch-up).
 	$looop = gaming_hub_ai_optimizer_looop_tomorrow( (float) $history['cumulative_loss_rate'] );
 	if ( is_wp_error( $looop ) ) {
 		return gaming_hub_ai_optimizer_fail( $result, $prior, $review, $looop->get_error_message(), $dry_run );
 	}
+
+	$target                 = (string) ( $looop['target_date'] ?? $target );
+	$result['target_date']  = $target;
+
+	$pv = gaming_hub_ai_optimizer_fetch_pv_forecast( $target );
+	if ( is_wp_error( $pv ) ) {
+		return gaming_hub_ai_optimizer_fail( $result, $prior, $review, $pv->get_error_message(), $dry_run );
+	}
+	$pv['target_date'] = $target;
 
 	$ctx = array(
 		'history' => $history,
@@ -1141,6 +1170,11 @@ function gaming_hub_ai_optimizer_run( $dry_run = false, $skip_gemini = false ) {
 	if ( is_wp_error( $validated ) ) {
 		return gaming_hub_ai_optimizer_fail( $result, $prior, $review, $validated->get_error_message(), $dry_run );
 	}
+	// Keep plan day aligned with the Looop/PV source we actually used.
+	$validated['target_date']      = $target;
+	$validated['forecast_pv_kwh']  = (float) $pv['forecast_pv_kwh'];
+	$validated['afternoon_pv_kwh'] = (float) $pv['afternoon_pv_kwh'];
+	$validated['price_spread']     = (float) ( $looop['price_spread'] ?? 0 );
 
 	if ( ! $dry_run ) {
 		$written = gaming_hub_ai_optimizer_write_config_atomic( $validated );
