@@ -13,7 +13,8 @@ if ( ! $card && function_exists( 'gaming_hub_ecoflow_ai_strategy_card_payload' )
 }
 
 $mode      = (string) ( $card['mode'] ?? 'default' );
-$is_ai     = 'ai' === $mode;
+$is_ai     = ( 'ai' === $mode || 'stale' === $mode );
+$is_stale  = ( 'stale' === $mode );
 $forecast  = $card['forecast_pv_kwh'] ?? null;
 $actual    = isset( $card['actual_pv_kwh'] ) ? (float) $card['actual_pv_kwh'] : 0.0;
 $afternoon = $card['afternoon_pv_kwh'] ?? null;
@@ -86,10 +87,12 @@ if ( $target === $today ) {
 	$target_label = $target . '（本日）';
 } elseif ( $target === wp_date( 'Y-m-d', strtotime( '+1 day' ) ) ) {
 	$target_label = $target . '（明日）';
+} elseif ( $target === wp_date( 'Y-m-d', strtotime( '-1 day' ) ) ) {
+	$target_label = $target . '（昨日）';
 }
 ?>
 <section
-	class="ecoflow-ai-strategy<?php echo $is_ai ? ' is-ai' : ' is-default'; ?><?php echo $compare ? ' has-compare' : ''; ?>"
+	class="ecoflow-ai-strategy<?php echo $is_ai ? ( $is_stale ? ' is-stale' : ' is-ai' ) : ' is-default'; ?><?php echo $compare ? ' has-compare' : ''; ?>"
 	aria-label="<?php esc_attr_e( 'AI strategy and PV forecast', 'gaming-hub' ); ?>"
 	data-ecoflow-ai-strategy
 	data-mode="<?php echo esc_attr( $mode ); ?>"
@@ -105,12 +108,25 @@ if ( $target === $today ) {
 					<?php if ( null !== $afternoon ) : ?>
 						<span class="ecoflow-ai-strategy-chip is-muted"><?php echo esc_html( sprintf( '午後予想 %s kWh', $fmt_kwh( $afternoon ) ) ); ?></span>
 					<?php endif; ?>
+					<?php if ( $is_stale ) : ?>
+						<span class="ecoflow-ai-strategy-chip is-warn"><?php esc_html_e( '前日設定（更新待ち）', 'gaming-hub' ); ?></span>
+					<?php endif; ?>
 				<?php else : ?>
 					<span class="ecoflow-ai-strategy-chip is-warn"><?php esc_html_e( '設定なし / 日付不一致', 'gaming-hub' ); ?></span>
 				<?php endif; ?>
 			</p>
 		</div>
-		<span class="ecoflow-ai-strategy-badge"><?php echo $is_ai ? esc_html__( 'AI適用中', 'gaming-hub' ) : esc_html__( 'デフォルト稼働中', 'gaming-hub' ); ?></span>
+		<span class="ecoflow-ai-strategy-badge">
+			<?php
+			if ( $is_stale ) {
+				esc_html_e( '前日AI設定', 'gaming-hub' );
+			} elseif ( $is_ai ) {
+				esc_html_e( 'AI適用中', 'gaming-hub' );
+			} else {
+				esc_html_e( 'デフォルト稼働中', 'gaming-hub' );
+			}
+			?>
+		</span>
 	</div>
 
 	<div class="ecoflow-ai-strategy-grid">

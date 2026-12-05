@@ -1354,16 +1354,21 @@ function gaming_hub_ai_optimizer_fail( array $result, $prior, array $review, $er
  * @return array<string, mixed>
  */
 function gaming_hub_ecoflow_ai_strategy_card_payload() {
-	$today    = wp_date( 'Y-m-d' );
-	$tomorrow = wp_date( 'Y-m-d', strtotime( '+1 day' ) );
-	$default  = gaming_hub_ai_optimizer_default_config( $tomorrow );
-	$config   = gaming_hub_ai_optimizer_read_config();
+	$today     = wp_date( 'Y-m-d' );
+	$tomorrow  = wp_date( 'Y-m-d', strtotime( '+1 day' ) );
+	$yesterday = wp_date( 'Y-m-d', strtotime( '-1 day' ) );
+	$default   = gaming_hub_ai_optimizer_default_config( $tomorrow );
+	$config    = gaming_hub_ai_optimizer_read_config();
 
 	$target = is_array( $config ) ? (string) ( $config['target_date'] ?? '' ) : '';
-	$usable = is_array( $config ) && ( $target === $today || $target === $tomorrow );
+	// Prefer today/tomorrow. If overnight catch-up has not run yet, keep yesterday's AI plan
+	// visible instead of wiping to hardcoded defaults.
+	$usable = is_array( $config ) && ( $target === $today || $target === $tomorrow || $target === $yesterday );
 
 	$source = $usable ? $config : $default;
-	$mode   = $usable ? 'ai' : 'default';
+	$mode   = ( is_array( $config ) && ( $target === $today || $target === $tomorrow ) )
+		? 'ai'
+		: ( ( is_array( $config ) && $target === $yesterday ) ? 'stale' : 'default' );
 
 	$actual_pv = 0.0;
 	if ( function_exists( 'gaming_hub_ecoflow_energy_month_days' ) ) {
@@ -1387,7 +1392,8 @@ function gaming_hub_ecoflow_ai_strategy_card_payload() {
 	if ( $usable && $target === $today ) {
 		$forecast_pv = round( max( 0.0, (float) ( $source['forecast_pv_kwh'] ?? 0 ) ), 2 );
 		$compare_ok  = true;
-	} elseif ( $usable && $target === $tomorrow ) {
+	} elseif ( $usable && ( $target === $tomorrow || $target === $yesterday ) ) {
+		// Tomorrow plan, or yesterday plan kept overnight until catch-up rewrite.
 		$forecast_pv = round( max( 0.0, (float) ( $source['forecast_pv_kwh'] ?? 0 ) ), 2 );
 		$compare_ok  = false;
 	}
@@ -1440,3 +1446,53 @@ function gaming_hub_ecoflow_ai_strategy_card_payload() {
 		),
 	);
 }
+
+/**
+ * Hourly guard: evening plan for tomorrow, morning catch-up for today.
+ */
+function gaming_hub_ai_optimizer_cron() {
+	if ( ! function_exists( 'gaming_hub_ai_optimizer_run' ) ) {
+		return;
+	}
+	if ( ! getenv( 'GEMINI_API_KEY' ) ) {
+		return;
+	}
+
+	$hour   = (int) wp_date( 'G' );
+	$today  = wp_date( 'Y-m-d' );
+	$config = gaming_hub_ai_optimizer_read_config();
+	$target = is_array( $config ) ? (string) ( $config['target_date'] ?? '' ) : '';
+
+	$evening = ( $hour >= 20 && $hour <= 22 );
+	$morning = ( $hour >= 5 && $hour <= 9 && $target !== $today );
+
+	if ( ! $evening && ! $morning ) {
+		return;
+	}
+
+	// Avoid re-running every hour once today's/tomorrow's plan already exists.
+	if ( $evening && ( $target === wp_date( 'Y-m-d', strtotime( '+1 day' ) ) || $target === $today ) ) {
+		// Allow one rewrite in the evening window for tomorrow after first catch-up.
+		if ( $target === wp_date( 'Y-m-d', strtotime( '+1 day' ) ) ) {
+			return;
+		}
+	}
+	if ( $morning && $target === $today ) {
+		return;
+	}
+
+	gaming_hub_ai_optimizer_run( false );
+}
+
+/**
+ * Schedule hourly AI optimizer check.
+ */
+function gaming_hub_ai_optimizer_schedule_cron() {
+	$hook = 'gaming_hub_ai_optimizer_cron';
+	if ( ! wp_next_scheduled( $hook ) ) {
+		wp_schedule_event( time() + 120, 'hourly', $hook );
+	}
+}
+
+add_action( 'gaming_hub_ai_optimizer_cron', 'gaming_hub_ai_optimizer_cron' );
+add_action( 'init', 'gaming_hub_ai_optimizer_schedule_cron', 40 );

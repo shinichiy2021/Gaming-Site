@@ -8480,6 +8480,16 @@ body.home .site-header.is-scrolled {
 		linear-gradient(160deg, rgba(24, 28, 34, 0.88) 0%, rgba(8, 10, 14, 0.92) 100%);
 }
 
+.ecoflow-ai-strategy.is-stale {
+	border-color: rgba(255, 159, 28, 0.35);
+}
+
+.ecoflow-ai-strategy.is-stale .ecoflow-ai-strategy-badge {
+	border-color: rgba(255, 159, 28, 0.45);
+	color: #ffd8a8;
+	background: rgba(255, 159, 28, 0.14);
+}
+
 .ecoflow-ai-strategy-head {
 	display: flex;
 	align-items: flex-start;
