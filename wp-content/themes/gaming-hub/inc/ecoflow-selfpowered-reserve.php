@@ -27,6 +27,14 @@ define( 'GAMING_HUB_ECOFLOW_SELFPOWERED_CHARGE_RESERVE', 80 );
 define( 'GAMING_HUB_ECOFLOW_SELFPOWERED_IDLE_RESERVE', 5 );
 /** Hold / bypass reserve = max(5, SOC − this offset) so the pack is kept and PV still raises SOC. */
 define( 'GAMING_HUB_ECOFLOW_SELFPOWERED_HOLD_OFFSET', 2 );
+/**
+ * Floor rescue: SOC at/under this → force AC charge (stops pack↔grid relay chatter at 5%).
+ * Keep charging until RESCUE_STOP_SOC once rescue has started (hysteresis).
+ */
+define( 'GAMING_HUB_ECOFLOW_SELFPOWERED_RESCUE_SOC', 6.0 );
+define( 'GAMING_HUB_ECOFLOW_SELFPOWERED_RESCUE_STOP_SOC', 12.0 );
+/** Backup reserve % while floor-rescuing (high so self-powered prefers grid + AC charge). */
+define( 'GAMING_HUB_ECOFLOW_SELFPOWERED_RESCUE_RESERVE', 100 );
 /** Pro top-up window start (13:30) and end (15:00) as minutes since midnight. */
 define( 'GAMING_HUB_ECOFLOW_SELFPOWERED_TOPUP_START_MIN', 810 );
 define( 'GAMING_HUB_ECOFLOW_SELFPOWERED_TOPUP_END_MIN', 900 );
@@ -956,6 +964,8 @@ function gaming_hub_ecoflow_selfpowered_hold_reserve( $soc ) {
 /**
  * Decide target backup reserve for the current local time + SOC.
  *
+ * Floor first: SOC ≤ 6% (or ongoing rescue until 12%) → reserve 100% + AC charge
+ * (stops deep-floor relay chatter). Then:
  * A) 13:30–14:59 — charge day (spread ≥ 15 ¥) and SOC < 80% → reserve 80% + AC 1000 W;
  *    otherwise hold at max(5, SOC − 2).
  * B) 15:00–21:59 — reserve 5% (discharge to the floor).
@@ -966,9 +976,10 @@ function gaming_hub_ecoflow_selfpowered_hold_reserve( $soc ) {
  * @param bool        $charge_day Price-spread charge day.
  * @param string|null $plan_date  Unused (kept for call-site compatibility).
  * @param int         $minute     0–59.
+ * @param bool        $was_rescue Previous cycle was already in rescue_floor.
  * @return array{reserve: int, watts: int, phase: string, reason: string}
  */
-function gaming_hub_ecoflow_selfpowered_decide_reserve( $hour, $soc, $charge_day, $plan_date = null, $minute = 0 ) {
+function gaming_hub_ecoflow_selfpowered_decide_reserve( $hour, $soc, $charge_day, $plan_date = null, $minute = 0, $was_rescue = false ) {
 	unset( $plan_date );
 	$idle   = (int) GAMING_HUB_ECOFLOW_SELFPOWERED_IDLE_RESERVE;
 	$charge = (int) GAMING_HUB_ECOFLOW_SELFPOWERED_CHARGE_RESERVE;
@@ -976,7 +987,37 @@ function gaming_hub_ecoflow_selfpowered_decide_reserve( $hour, $soc, $charge_day
 	$idle_w = defined( 'GAMING_HUB_ECOFLOW_PLAN_IDLE_W' ) ? (int) GAMING_HUB_ECOFLOW_PLAN_IDLE_W : 0;
 	$hour   = (int) $hour;
 	$mins   = ( $hour * 60 ) + max( 0, min( 59, (int) $minute ) );
-	$hold   = gaming_hub_ecoflow_selfpowered_hold_reserve( $soc );
+	$soc_f  = (float) $soc;
+	$hold   = gaming_hub_ecoflow_selfpowered_hold_reserve( $soc_f );
+
+	$rescue_start = defined( 'GAMING_HUB_ECOFLOW_SELFPOWERED_RESCUE_SOC' )
+		? (float) GAMING_HUB_ECOFLOW_SELFPOWERED_RESCUE_SOC
+		: 6.0;
+	$rescue_stop = defined( 'GAMING_HUB_ECOFLOW_SELFPOWERED_RESCUE_STOP_SOC' )
+		? (float) GAMING_HUB_ECOFLOW_SELFPOWERED_RESCUE_STOP_SOC
+		: 12.0;
+	$rescue_r = defined( 'GAMING_HUB_ECOFLOW_SELFPOWERED_RESCUE_RESERVE' )
+		? (int) GAMING_HUB_ECOFLOW_SELFPOWERED_RESCUE_RESERVE
+		: 100;
+
+	// Floor first: at/near 5% the inverter chatters pack↔grid; force a short AC top-up.
+	$need_rescue = $soc_f <= $rescue_start
+		|| ( $was_rescue && $soc_f < $rescue_stop );
+	if ( $need_rescue ) {
+		return array(
+			'reserve' => max( $idle, min( 100, $rescue_r ) ),
+			'watts'   => $watts,
+			'phase'   => 'rescue_floor',
+			'reason'  => sprintf(
+				'SOC %.1f%% ≤ %.0f%% floor (or rescue until %.0f%%) → reserve %d%% · AC %d W (stop relay chatter).',
+				$soc_f,
+				$rescue_start,
+				$rescue_stop,
+				max( $idle, min( 100, $rescue_r ) ),
+				$watts
+			),
+		);
+	}
 
 	$topup_start = (int) GAMING_HUB_ECOFLOW_SELFPOWERED_TOPUP_START_MIN;
 	$topup_end   = (int) GAMING_HUB_ECOFLOW_SELFPOWERED_TOPUP_END_MIN;
@@ -1200,16 +1241,18 @@ function gaming_hub_ecoflow_selfpowered_reserve_run( $dry_run = false ) {
 		);
 	}
 
-	$decision = gaming_hub_ecoflow_selfpowered_decide_reserve(
+	$cache      = gaming_hub_ecoflow_selfpowered_load_cache();
+	$was_rescue = ( 'rescue_floor' === (string) ( $cache['phase'] ?? '' ) );
+	$decision   = gaming_hub_ecoflow_selfpowered_decide_reserve(
 		$hour,
 		(float) $soc,
 		! empty( $prices['charge_day'] ),
 		$now->format( 'Y-m-d' ),
-		(int) $now->format( 'i' )
+		(int) $now->format( 'i' ),
+		$was_rescue
 	);
 	$reserve  = (int) $decision['reserve'];
 	$watts    = isset( $decision['watts'] ) ? (int) $decision['watts'] : ( defined( 'GAMING_HUB_ECOFLOW_PLAN_IDLE_W' ) ? (int) GAMING_HUB_ECOFLOW_PLAN_IDLE_W : 0 );
-	$cache    = gaming_hub_ecoflow_selfpowered_load_cache();
 	$last     = isset( $cache['reserve'] ) ? (int) $cache['reserve'] : null;
 	$last_w   = isset( $cache['watts'] ) ? (int) $cache['watts'] : null;
 	$skipped  = ( null !== $last && $last === $reserve && null !== $last_w && $last_w === $watts );
@@ -1247,6 +1290,8 @@ function gaming_hub_ecoflow_selfpowered_reserve_run( $dry_run = false ) {
 		$cache['skipped_at'] = $now->format( 'c' );
 		$cache['soc']        = round( (float) $soc, 2 );
 		$cache['watts']      = $watts;
+		$cache['phase']      = $decision['phase'];
+		$cache['reason']     = $decision['reason'];
 		gaming_hub_ecoflow_selfpowered_save_cache( $cache );
 	}
 
@@ -1255,10 +1300,10 @@ function gaming_hub_ecoflow_selfpowered_reserve_run( $dry_run = false ) {
 	$phase = (string) ( $decision['phase'] ?? '' );
 	$grid_charge_w = null;
 	$bypass_err    = null;
-	if ( in_array( $phase, array( 'charge', 'topup', 'grid_charge' ), true ) || $watts > 0 ) {
+	if ( in_array( $phase, array( 'charge', 'topup', 'grid_charge', 'rescue_floor', 'ac_topup' ), true ) || $watts > 0 ) {
 		$grid_charge_w = null !== $live['ac_in_w'] ? $live['ac_in_w'] : $live['charge_w'];
 	}
-	if ( in_array( $phase, array( 'hold', 'bypass', 'standby' ), true ) || ( $watts <= 0 && $reserve > 5 ) ) {
+	if ( in_array( $phase, array( 'hold', 'bypass', 'standby', 'hold_soc' ), true ) || ( $watts <= 0 && $reserve > 5 ) ) {
 		$bypass_err = (int) $reserve - (int) $hold;
 	}
 
