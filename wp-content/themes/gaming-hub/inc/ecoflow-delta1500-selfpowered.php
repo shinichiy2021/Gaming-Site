@@ -6,8 +6,8 @@
  * 3 hours (6 half-hour slots, peak 15:00–21:59 excluded) while SOC < 100%.
  * Backup reserve (Energy Management): 100% while charging, 5% otherwise
  * (peak discharge, standby, spread too small, or SOC already 100%).
- * Exception: SOC ≤ 5% always grid-charges (reserve 100%) until SOC recovers
- * above the rescue stop — UPS load can otherwise drive the pack below 5%.
+ * Floor: SOC ≤ 5% → backup reserve 5% + grid bypass (AC idle) so UPS loads leave
+ * the pack; keep until SOC clears the floor hysteresis.
  *
  * Control path: bridge-command.json → ecoflow-bridge → watthConfig (bpPowerSoc
  * 100 / 5) / bypassBan / acChgCfg. Never sends maxChgSoc / minDsgSoc.
@@ -29,10 +29,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 define( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_CHARGE_W', 1000 );
 /** Start AC top-up when SOC is below this (no PV headroom → aim for full). */
 define( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_CHARGE_BELOW_SOC', 100.0 );
-/** Emergency floor: always AC-charge at/under this SOC (no solar recovery). */
+/** Floor: SOC at/under this → backup reserve 5% + grid bypass (stop pack discharge). */
 define( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_SOC', 5.0 );
-/** Keep rescue AC on until SOC reaches this (hysteresis above the 5% floor). */
-define( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_STOP_SOC', 10.0 );
+/** Keep floor-bypass mode until SOC reaches this (hysteresis above the 5% floor). */
+define( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_STOP_SOC', 8.0 );
 
 /**
  * Cache path for last Delta AC setpoint (skip duplicate sends).
@@ -345,8 +345,8 @@ function gaming_hub_ecoflow_delta1500_pick_cheap_full_hours( $plan_date, $from_h
 /**
  * Decide the Delta 1500 setpoint for the current local time + SOC.
  *
- * Rescue (any hour): SOC ≤ 5% → reserve 100% + AC charge; keep until SOC ≥ 10%
- * once rescue has started. Peak 15:00–21:59 → backup reserve 5% (discharge).
+ * Floor (any hour): SOC ≤ 5% → backup reserve 5% + AC idle + grid bypass; keep
+ * until SOC clears hysteresis. Peak 15:00–21:59 → backup reserve 5% (discharge).
  * Inside the cheapest 3 h window, on a charge day with SOC < 100% → reserve 100%
  * + AC charge (grid). Otherwise 5%.
  *
@@ -355,47 +355,44 @@ function gaming_hub_ecoflow_delta1500_pick_cheap_full_hours( $plan_date, $from_h
  * @param bool                      $charge_day Spread ≥ 15 ¥/kWh.
  * @param int                       $minute     0–59.
  * @param array<string, mixed>|null $window     Cheapest-window info (start/end slot idx).
- * @param bool                      $was_rescue Previous cycle was already in rescue.
+ * @param bool                      $was_rescue Previous cycle was already in floor bypass.
  * @param float                     $load_w     Live AC-out / UPS load (W).
  * @return array{watts: int, reserve: int, phase: string, reason: string, charge_hours?: array<int, int>}
  */
 function gaming_hub_ecoflow_delta1500_selfpowered_decide( $hour, $soc, $charge_day, $minute = 0, $window = null, $was_rescue = false, $load_w = 0.0 ) {
+	unset( $load_w );
 	$idle_w   = 0;
 	$idle_r   = 5;
 	$charge_w = gaming_hub_ecoflow_delta1500_selfpowered_charge_watts( 0 );
 	$below    = defined( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_CHARGE_BELOW_SOC' )
 		? (float) GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_CHARGE_BELOW_SOC
 		: 100.0;
-	$rescue_start = defined( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_SOC' )
+	$floor_soc = defined( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_SOC' )
 		? (float) GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_SOC
 		: 5.0;
-	$rescue_stop = defined( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_STOP_SOC' )
+	$floor_clear = defined( 'GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_STOP_SOC' )
 		? (float) GAMING_HUB_ECOFLOW_DELTA1500_SELFPOWERED_RESCUE_STOP_SOC
-		: 10.0;
+		: 8.0;
 	$hour     = (int) $hour;
 	$idx      = ( $hour * 2 ) + ( (int) $minute >= 30 ? 1 : 0 );
 	$hours    = is_array( $window['hours'] ?? null ) ? array_values( array_map( 'intval', $window['hours'] ) ) : array();
 	$soc_f    = (float) $soc;
 
-	// Floor first: UPS can keep discharging past bpPowerSoc 5%.
-	$need_rescue = $soc_f <= $rescue_start
-		|| ( $was_rescue && $soc_f < $rescue_stop );
-	if ( $need_rescue ) {
-		$rescue_w = $charge_w;
-		if ( function_exists( 'gaming_hub_ecoflow_delta1500_rescue_watts' ) ) {
-			$rescue_w = max( $rescue_w, (int) gaming_hub_ecoflow_delta1500_rescue_watts( $load_w ) );
-		}
+	// Floor first: stop pack discharge and prefer grid bypass at backup 5%.
+	$need_floor = $soc_f <= $floor_soc
+		|| ( $was_rescue && $soc_f < $floor_clear );
+	if ( $need_floor ) {
 		return array(
-			'watts'        => $rescue_w,
-			'reserve'      => 100,
-			'phase'        => 'rescue_floor',
+			'watts'        => $idle_w,
+			'reserve'      => $idle_r,
+			'phase'        => 'floor_bypass',
 			'charge_hours' => $hours,
 			'reason'       => sprintf(
-				'SOC %.1f%% ≤ %.0f%% floor (or rescue until %.0f%%) → backup reserve 100%% · AC charge %d W (stop deep discharge).',
+				'SOC %.1f%% ≤ %.0f%% floor (or bypass until %.0f%%) → backup reserve %d%% · AC idle · grid bypass (no further discharge).',
 				$soc_f,
-				$rescue_start,
-				$rescue_stop,
-				$rescue_w
+				$floor_soc,
+				$floor_clear,
+				$idle_r
 			),
 		);
 	}
@@ -454,12 +451,13 @@ function gaming_hub_ecoflow_delta1500_selfpowered_decide( $hour, $soc, $charge_d
 }
 
 /**
- * Queue Delta AC charge via MQTT bridge (0 W = stop / bypassBan).
+ * Queue Delta AC charge / Energy Management via MQTT bridge (0 W = idle + bypass).
  *
- * @param int $watts Charge watts.
+ * @param int      $watts   Charge watts.
+ * @param int|null $reserve Backup reserve % (bpPowerSoc); null = bridge default.
  * @return true|WP_Error
  */
-function gaming_hub_ecoflow_delta1500_selfpowered_apply( $watts ) {
+function gaming_hub_ecoflow_delta1500_selfpowered_apply( $watts, $reserve = null ) {
 	$watts = function_exists( 'gaming_hub_ecoflow_clamp_delta1500_charge_watts' )
 		? gaming_hub_ecoflow_clamp_delta1500_charge_watts( $watts )
 		: max( 0, min( 1500, (int) $watts ) );
@@ -468,7 +466,7 @@ function gaming_hub_ecoflow_delta1500_selfpowered_apply( $watts ) {
 		return new WP_Error( 'ecoflow_no_queue', 'Delta AC charge queue missing.' );
 	}
 
-	return gaming_hub_ecoflow_queue_delta1500_ac_charge( $watts );
+	return gaming_hub_ecoflow_queue_delta1500_ac_charge( $watts, $reserve );
 }
 
 /**
@@ -549,7 +547,8 @@ function gaming_hub_ecoflow_delta1500_selfpowered_run( $dry_run = false ) {
 	$window     = function_exists( 'gaming_hub_ecoflow_selfpowered_cheapest_window' ) && ! empty( $prices['slots'] )
 		? gaming_hub_ecoflow_selfpowered_cheapest_window( $prices['slots'] )
 		: null;
-	$was_rescue = ( 'rescue_floor' === (string) ( $cache['phase'] ?? '' ) );
+	$prev_phase = (string) ( $cache['phase'] ?? '' );
+	$was_rescue = in_array( $prev_phase, array( 'floor_bypass', 'rescue_floor' ), true );
 	$decision   = gaming_hub_ecoflow_delta1500_selfpowered_decide(
 		$hour,
 		(float) $soc,
@@ -563,13 +562,15 @@ function gaming_hub_ecoflow_delta1500_selfpowered_run( $dry_run = false ) {
 	$reserve = (int) ( $decision['reserve'] ?? ( $watts > 0 ? 100 : 5 ) );
 	$last    = isset( $cache['watts'] ) ? (int) $cache['watts'] : null;
 	$last_r  = isset( $cache['reserve'] ) ? (int) $cache['reserve'] : null;
-	// Re-send when watts or reserve changes (rescue raises reserve to 100% even if W matches).
-	$skipped = ( null !== $last && $last === $watts && null !== $last_r && $last_r === $reserve );
+	$last_phase = $prev_phase;
+	// Re-send when watts/reserve/phase change (e.g. rescue_floor → floor_bypass).
+	$skipped = ( null !== $last && $last === $watts && null !== $last_r && $last_r === $reserve
+		&& $last_phase === (string) ( $decision['phase'] ?? '' ) );
 	$sent    = false;
 	$error   = '';
 
 	if ( ! $skipped && ! $dry_run ) {
-		$put = gaming_hub_ecoflow_delta1500_selfpowered_apply( $watts );
+		$put = gaming_hub_ecoflow_delta1500_selfpowered_apply( $watts, $reserve );
 		if ( is_wp_error( $put ) ) {
 			$error = $put->get_error_message();
 		} else {
@@ -596,6 +597,10 @@ function gaming_hub_ecoflow_delta1500_selfpowered_run( $dry_run = false ) {
 		$cache['skipped_at']   = $now->format( 'c' );
 		$cache['soc']          = round( (float) $soc, 2 );
 		$cache['load_w']       = (int) round( $load_w );
+		$cache['watts']        = $watts;
+		$cache['reserve']      = $reserve;
+		$cache['phase']        = $decision['phase'];
+		$cache['reason']       = $decision['reason'];
 		$cache['charge_hours'] = $pick['charge_hours'] ?? array();
 		$cache['windows']      = $pick['windows'] ?? array();
 		gaming_hub_ecoflow_delta1500_selfpowered_save_cache( $cache );
@@ -611,12 +616,12 @@ function gaming_hub_ecoflow_delta1500_selfpowered_run( $dry_run = false ) {
 			'discharge_w' => null,
 		);
 	$phase = (string) ( $decision['phase'] ?? '' );
-	$grid_charge_w = ( $watts > 0 || false !== strpos( $phase, 'charge' ) || 'rescue_floor' === $phase )
+	$grid_charge_w = ( $watts > 0 || false !== strpos( $phase, 'charge' ) )
 		? ( null !== $live['ac_in_w'] ? $live['ac_in_w'] : (float) $watts )
 		: null;
 	$bypass_err = null;
-	if ( $watts <= 0 && $reserve <= 5 ) {
-		// Peak / idle: reserve floor; tracking error vs intended idle reserve.
+	if ( 'floor_bypass' === $phase || ( $watts <= 0 && $reserve <= 5 ) ) {
+		// Floor / idle: reserve tracking vs 5% backup.
 		$bypass_err = (int) $reserve - 5;
 	}
 

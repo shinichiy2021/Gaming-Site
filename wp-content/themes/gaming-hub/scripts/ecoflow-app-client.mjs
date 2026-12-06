@@ -609,24 +609,27 @@ function mqttPublishLatestQuotas( client, userId, deviceSn ) {
 }
 
 /**
- * Delta 3 1500 AC charge payloads.
+ * Delta 3 1500 AC charge / Energy Management payloads.
  *
  * Setting cfgChgWatts alone only updates the cap. D361 ignores chgPauseFlag.
  * To actually start/stop grid charging we also set:
- * - bypassBan.banBypassEn 0=allow AC charge, 1=standalone (no charge)
- * - watthConfig: charge uses isConfig:1 bpPowerSoc 100; idle uses isConfig:0 + bypassBan 1
+ * - bypassBan.banBypassEn 0=allow AC / grid bypass, 1=standalone (pack only)
+ * - watthConfig: charge → isConfig:1 bpPowerSoc 100; idle → isConfig:1 bpPowerSoc 5
+ *   with bypass allowed so SOC≤5% switches loads to grid (no further pack discharge).
  *
  * @param {string} deviceSn
  * @param {number} watts
  * @param {number} [idBase]
+ * @param {{ bp_power_soc?: number, bpPowerSoc?: number }} [options]
  * @returns {object[]}
  */
-function buildDelta1500AcChargePayloads( deviceSn, watts, idBase = Date.now() % 1000000 ) {
+function buildDelta1500AcChargePayloads( deviceSn, watts, idBase = Date.now() % 1000000, options = {} ) {
 	const chgWatts = Math.max( 0, Math.round( Number( watts ) || 0 ) );
 	const charging = chgWatts > 0;
-	// Stop must use 0 W — a lingering 200 W + bpPowerSoc 5% floor chatters the
-	// Energy Backup relay when the pack sits near empty (the "カチカチ" loop).
+	// Stop must use 0 W — a lingering non-zero cap can keep the AC path active.
 	const limitW = charging ? Math.max( 200, chgWatts ) : 0;
+	const bpRaw = options.bp_power_soc ?? options.bpPowerSoc;
+	const bpIdle = Math.max( 5, Math.min( 100, Math.round( Number( bpRaw ) || 5 ) ) );
 
 	const payloads = [
 		{
@@ -687,9 +690,8 @@ function buildDelta1500AcChargePayloads( deviceSn, watts, idBase = Date.now() % 
 			}
 		);
 	} else {
-		// Stop AC charge: ban bypass (1=standalone). isConfig:0 alone lets a plugged
-		// AC cable freely charge the pack. Keep Energy Management off so SOC≈5%
-		// does not chatter the transfer relay (bpPowerSoc floor is 5%).
+		// Idle / floor: Energy Management ON at backup 5% + allow grid bypass so
+		// UPS loads leave the pack when SOC hits the floor (no deep discharge).
 		payloads.push(
 			{
 				id: idBase + 2,
@@ -699,7 +701,7 @@ function buildDelta1500AcChargePayloads( deviceSn, watts, idBase = Date.now() % 
 				operateType: 'bypassBan',
 				from: 'Android',
 				params: {
-					banBypassEn: 1,
+					banBypassEn: 0,
 				},
 			},
 			{
@@ -710,8 +712,8 @@ function buildDelta1500AcChargePayloads( deviceSn, watts, idBase = Date.now() % 
 				operateType: 'watthConfig',
 				from: 'Android',
 				params: {
-					isConfig: 0,
-					bpPowerSoc: 5,
+					isConfig: 1,
+					bpPowerSoc: bpIdle,
 					minDsgSoc: 0,
 					minChgSoc: 0,
 				},
@@ -723,19 +725,23 @@ function buildDelta1500AcChargePayloads( deviceSn, watts, idBase = Date.now() % 
 }
 
 /**
+ * @param {object} [options]
  * @returns {boolean} false when the client cannot publish (caller must retry).
  */
-function mqttPublishAcCharge( client, userId, deviceSn, watts ) {
+function mqttPublishAcCharge( client, userId, deviceSn, watts, options = {} ) {
 	if ( ! mqttCanPublish( client ) ) {
 		return false;
 	}
 
 	const topicSet = `/app/${ userId }/${ deviceSn }/thing/property/set`;
-	buildDelta1500AcChargePayloads( deviceSn, watts ).forEach( ( payload ) => {
+	const bp = options.bp_power_soc ?? options.bpPowerSoc;
+	buildDelta1500AcChargePayloads( deviceSn, watts, Date.now() % 1000000, options ).forEach( ( payload ) => {
 		client.publish( topicSet, JSON.stringify( payload ), { qos: 1 } );
 	} );
 	console.log(
-		`[ecoflow-bridge] ac_charge publish watts=${ Math.max( 0, Math.round( Number( watts ) || 0 ) ) } sn=${ deviceSn }`
+		`[ecoflow-bridge] ac_charge publish watts=${ Math.max( 0, Math.round( Number( watts ) || 0 ) ) }` +
+			( bp !== undefined && bp !== null ? ` bpPowerSoc=${ bp }` : '' ) +
+			` sn=${ deviceSn }`
 	);
 	return true;
 }
@@ -859,8 +865,11 @@ export async function startPersistentMqttBridge( cacheDir, hooks = {} ) {
 		publishers.latestQuotas = () => {
 			mqttPublishLatestQuotas( mqttClient, userId, deviceSn );
 		};
-		publishers.acCharge = ( watts ) => {
-			mqttPublishAcCharge( mqttClient, userId, deviceSn, watts );
+		publishers.acCharge = ( wattsOrCmd ) => {
+			if ( wattsOrCmd && typeof wattsOrCmd === 'object' ) {
+				return mqttPublishAcCharge( mqttClient, userId, deviceSn, wattsOrCmd.watts, wattsOrCmd );
+			}
+			return mqttPublishAcCharge( mqttClient, userId, deviceSn, wattsOrCmd );
 		};
 
 		mqttClient.on( 'connect', () => {
@@ -999,7 +1008,7 @@ export async function startPersistentMqttBridge( cacheDir, hooks = {} ) {
 		}
 
 		lastCommandId = commandId;
-		const published = publishers.acCharge( command.watts );
+		const published = publishers.acCharge( command );
 		if ( ! published ) {
 			bridgeLog( `ac_charge deferred watts=${ command.watts } (mqtt not ready)` );
 			writeCommandResult( cacheDir, command, false, 'MQTT not connected' );

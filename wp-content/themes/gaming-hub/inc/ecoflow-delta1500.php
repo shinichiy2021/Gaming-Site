@@ -446,7 +446,7 @@ function gaming_hub_ecoflow_delta1500_rescue_view( array $saved, $load_w, $activ
  * @param int $watts Watts (0 = stop).
  * @return true|WP_Error
  */
-function gaming_hub_ecoflow_queue_delta1500_ac_charge( $watts ) {
+function gaming_hub_ecoflow_queue_delta1500_ac_charge( $watts, $bp_power_soc = null ) {
 	// Local uses Release MQTT for live data; only production's bridge publishes SET.
 	if ( function_exists( 'gaming_hub_ecoflow_mqtt_origin_enabled' ) && gaming_hub_ecoflow_mqtt_origin_enabled() ) {
 		return true;
@@ -464,6 +464,9 @@ function gaming_hub_ecoflow_queue_delta1500_ac_charge( $watts ) {
 		'watts'  => (int) $watts,
 		'at'     => wp_date( 'c' ),
 	);
+	if ( null !== $bp_power_soc ) {
+		$cmd['bp_power_soc'] = max( 5, min( 100, (int) $bp_power_soc ) );
+	}
 
 	$ok = file_put_contents( $path, wp_json_encode( $cmd ) );
 	if ( false === $ok ) {
